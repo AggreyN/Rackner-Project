@@ -79,6 +79,10 @@ export interface OpportunitySummary {
   months_to_expiry: number | null;
   /** Total obligated on the expiring award — the size signal for a recompete. */
   current_award_value: number | null;
+  /** Parent contract vehicle of an expiring task order; null when the award
+   *  is standalone or not a recompete. */
+  vehicle_piid: string | null;
+  vehicle_name: string | null;
 }
 
 // ---------- search filters ----------

@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import BookmarkStar from "@/components/BookmarkStar";
+import { vehicleLabel, VEHICLE_HINT } from "@/components/OpportunityCard";
 import { FitText } from "@/components/ScoreBadge";
 import { searchOpportunities } from "@/lib/api";
 import type { OpportunitySummary } from "@/lib/types";
@@ -165,6 +166,11 @@ export default function RecompetesPage() {
                       {o.title.replace(/\s*\(expiring\)\s*$/i, "")}
                     </Link>
                     <span className="block truncate text-xs text-[#51606f]">{o.agency}</span>
+                    {vehicleLabel(o) && (
+                      <span data-testid="vehicle-label" title={VEHICLE_HINT} className="block truncate text-xs text-[#51606f]">
+                        {vehicleLabel(o)}
+                      </span>
+                    )}
                     <span className="mt-0.5 flex items-baseline gap-2 text-xs text-[#51606f] md:hidden">
                       <span className="tabular shrink-0 font-medium text-[#16324f]">
                         {money(o.current_award_value)}

@@ -102,11 +102,15 @@ function monthsUntil(iso: string): number {
   return Math.round((then - now) / (1000 * 60 * 60 * 24 * 30.44));
 }
 
-/** Solicitations carry no expiry — those three fields are recompete-only. */
+/** Standalone award: not a task order under a contract vehicle. */
+const NO_VEHICLE = { vehicle_piid: null, vehicle_name: null } as const;
+
+/** Solicitations carry no expiry — these fields are recompete-only. */
 const NO_EXPIRY = {
   expiry_date: null,
   months_to_expiry: null,
   current_award_value: null,
+  ...NO_VEHICLE,
 } as const;
 
 const OPPORTUNITIES: OpportunitySummary[] = [
@@ -209,6 +213,8 @@ const OPPORTUNITIES: OpportunitySummary[] = [
   // point: catch them 12–18 months out, while the requirement can still be
   // shaped, instead of reacting to a posting the incumbent already influenced.
   {
+    vehicle_piid: "47QTCB22D0001",
+    vehicle_name: "Alliant 2",
     id: "army-soc-w15p7t",
     title: "Army Enterprise SOC Operations (expiring)",
     agency: "Dept. of the Army",
@@ -230,6 +236,7 @@ const OPPORTUNITIES: OpportunitySummary[] = [
     current_award_value: 14_200_000,
   },
   {
+    ...NO_VEHICLE,
     id: "navy-cloud-n6600",
     title: "Navy Cloud Hosting & Migration Support (expiring)",
     agency: "Dept. of the Navy",
@@ -251,6 +258,8 @@ const OPPORTUNITIES: OpportunitySummary[] = [
     current_award_value: 8_900_000,
   },
   {
+    vehicle_piid: "HC102821D0004",
+    vehicle_name: null,
     id: "disa-netops-hc1084",
     title: "DISA Network Operations Support (expiring)",
     agency: "Dept. of Defense",
@@ -272,6 +281,7 @@ const OPPORTUNITIES: OpportunitySummary[] = [
     current_award_value: 6_400_000,
   },
   {
+    ...NO_VEHICLE,
     id: "gsa-helpdesk-47qtca",
     title: "GSA Enterprise Service Desk (expiring)",
     agency: "General Services Administration",
@@ -293,6 +303,7 @@ const OPPORTUNITIES: OpportunitySummary[] = [
     current_award_value: 21_800_000,
   },
   {
+    ...NO_VEHICLE,
     id: "dhs-zerotrust-70rsat",
     title: "DHS Zero-Trust Implementation (expiring)",
     agency: "Dept. of Homeland Security",
@@ -314,6 +325,7 @@ const OPPORTUNITIES: OpportunitySummary[] = [
     current_award_value: 11_300_000,
   },
   {
+    ...NO_VEHICLE,
     id: "af-cyberrange-fa8773",
     title: "Air Force Cyber Range Sustainment (expiring)",
     agency: "Dept. of the Air Force",

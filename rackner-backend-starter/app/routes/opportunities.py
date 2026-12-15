@@ -171,6 +171,11 @@ def _to_summary(row: Opportunity, today: datetime.date | None = None) -> dict:
         "current_award_value": (
             float(row.current_award_value) if row.current_award_value is not None else None
         ),
+        # Derived from the award key (the row id), so cached rows need no column.
+        "vehicle_piid": (
+            usaspending.vehicle_piid(row.id) if row.kind == "expiring_award" else None
+        ),
+        "vehicle_name": None,
     }
 
 

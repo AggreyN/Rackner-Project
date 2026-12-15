@@ -18,6 +18,15 @@ function inCaptureWindow(months: number): boolean {
   return months >= RECOMPETE_WINDOW.from && months <= RECOMPETE_WINDOW.to;
 }
 
+export const VEHICLE_HINT = "Usually only holders of this vehicle can bid.";
+
+/** "Task order on Alliant 2", or the PIID when the name is unknown; null for
+ *  standalone awards. */
+export function vehicleLabel(o: OpportunitySummary): string | null {
+  if (o.vehicle_name) return `Task order on ${o.vehicle_name}`;
+  return o.vehicle_piid ? `Task order on vehicle ${o.vehicle_piid}` : null;
+}
+
 export default function OpportunityCard({ opp }: { opp: OpportunitySummary }) {
   const agencyLine = [opp.agency, opp.office, opp.naics ? `NAICS ${opp.naics}` : null]
     .filter(Boolean)
@@ -90,6 +99,11 @@ export default function OpportunityCard({ opp }: { opp: OpportunitySummary }) {
           </span>
         )}
         <span>{opp.incumbent ? `Incumbent: ${opp.incumbent}` : "Incumbent: none (new)"}</span>
+        {isRecompete && vehicleLabel(opp) && (
+          <span data-testid="vehicle-label" title={VEHICLE_HINT}>
+            {vehicleLabel(opp)}
+          </span>
+        )}
       </div>
     </Link>
   );

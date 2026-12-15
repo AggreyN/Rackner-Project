@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { selectTiming } from "./helpers";
+import { selectTiming, signIn as signInSession } from "./helpers";
 
 // The recompete radar: find contracts expiring 12–18 months out, which is
 // when capture work can still shape the requirement.
@@ -83,4 +83,26 @@ test("a recompete has no obligations but keeps spend and fit", async ({ page }) 
   // ...but there is no RFP to cite yet.
   await expect(page.getByTestId("no-solicitation")).toBeVisible();
   await expect(page.getByTestId("spend-panel")).toBeVisible();
+});
+
+// Task orders under a contract vehicle are usually only biddable by vehicle
+// holders, so recompetes name the vehicle when USAspending gives one.
+test("recompetes name their contract vehicle, standalone awards show none", async ({ page }) => {
+  await signInSession(page);
+  await page.goto("/recompetes");
+  const row = (title: string) => page.getByTestId("recompete-row").filter({ hasText: title });
+  await expect(row("Army Enterprise SOC").getByTestId("vehicle-label")).toHaveText("Task order on Alliant 2");
+  await expect(row("DISA Network Operations").getByTestId("vehicle-label")).toHaveText(
+    "Task order on vehicle HC102821D0004"
+  );
+  await expect(row("Navy Cloud Hosting")).toBeVisible();
+  await expect(row("Navy Cloud Hosting").getByTestId("vehicle-label")).toHaveCount(0);
+
+  // Same label on the search card.
+  await page.goto("/search");
+  await selectTiming(page, "expiring_soon");
+  const card = (title: string) => page.getByTestId("opportunity-card").filter({ hasText: title });
+  await expect(card("Army Enterprise SOC").getByTestId("vehicle-label")).toHaveText("Task order on Alliant 2");
+  await expect(card("Navy Cloud Hosting")).toBeVisible();
+  await expect(card("Navy Cloud Hosting").getByTestId("vehicle-label")).toHaveCount(0);
 });

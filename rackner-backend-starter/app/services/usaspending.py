@@ -112,6 +112,23 @@ def _end_date(row: dict) -> datetime.date | None:
         return None
 
 
+def vehicle_piid(generated_id: str | None) -> str | None:
+    """The parent vehicle (IDV/GWAC/IDIQ/schedule/BPA) PIID of a contract award.
+
+    `spending_by_award` has no parent-award field for contracts (confirmed live,
+    2026-12-15), but the award key encodes it:
+    CONT_AWD_{piid}_{agency}_{parent_piid}_{parent_agency}, parent "-NONE-"
+    for standalone awards. No vehicle *name* is available without a per-row
+    call (even /awards/{id}/ only gives the IDV type), so none is returned.
+    """
+    if not generated_id or not generated_id.startswith("CONT_AWD_"):
+        return None
+    parts = generated_id[len("CONT_AWD_"):].rsplit("_", 3)
+    if len(parts) != 4 or parts[2] in ("", "-NONE-"):
+        return None
+    return parts[2]
+
+
 def _to_summary(row: dict, today: datetime.date) -> dict | None:
     end = _end_date(row)
     if end is None:
@@ -144,6 +161,8 @@ def _to_summary(row: dict, today: datetime.date) -> dict | None:
         "expiry_date": end.isoformat(),
         "months_to_expiry": months,
         "current_award_value": float(amount) if amount is not None else None,
+        "vehicle_piid": vehicle_piid(row.get("generated_internal_id")),
+        "vehicle_name": None,
         "_source_url": (
             f"https://www.usaspending.gov/award/{row.get('generated_internal_id')}"
             if row.get("generated_internal_id")

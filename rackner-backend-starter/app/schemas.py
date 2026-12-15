@@ -85,6 +85,11 @@ class OpportunitySummary(BaseModel):
     expiry_date: Optional[str] = None
     months_to_expiry: Optional[int] = None
     current_award_value: Optional[float] = None
+    # expiring_award only: the parent contract vehicle (IDV/GWAC/IDIQ/schedule/
+    # BPA) the award was ordered under. Null for standalone awards and SAM
+    # notices. vehicle_name is always null today: USAspending gives no name.
+    vehicle_piid: Optional[str] = None
+    vehicle_name: Optional[str] = None
 
 
 # --- analysis ----------------------------------------------------------------
