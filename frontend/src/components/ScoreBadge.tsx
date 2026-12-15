@@ -19,6 +19,24 @@ export function bandColor(score: number): string {
   return "#a3231f";
 }
 
+/** Inline fit for dense rows (Overview, Pipeline, Recompetes). Same honesty
+ *  rule as the badge: an estimate reads "~72 est.", never a bare verdict. */
+export function FitText({ score, source }: Props) {
+  if (score === null) return null;
+  const n = Math.round(score);
+  const estimate = source !== "analysis";
+  return (
+    <span
+      className="tabular whitespace-nowrap text-[15px] font-bold"
+      style={{ color: bandColor(n) }}
+      title={estimate ? "Quick estimate — open for the full analysis" : "From your full analysis"}
+    >
+      {estimate ? `~${n}` : n}
+      {estimate && <span className="ml-0.5 text-xs font-semibold opacity-80">est.</span>}
+    </span>
+  );
+}
+
 export default function ScoreBadge({ score, source }: Props) {
   if (score === null) {
     return (

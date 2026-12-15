@@ -21,3 +21,33 @@ body {
   color: var(--foreground);
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
 }
+
+/* The parts the browser draws still carry the palette. */
+::selection {
+  background: #fff3bf;
+  color: #16324f;
+}
+
+:focus-visible {
+  outline: 2px solid #16324f;
+  outline-offset: 2px;
+}
+
+/* On the navy rail the navy ring disappears; flip it to white there. */
+.on-navy :focus-visible {
+  outline-color: #ffffff;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #c3cdd7 transparent;
+}
+
+a {
+  text-underline-offset: 3px;
+}
+
+/* Counts, days and dollars line up in columns. */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}

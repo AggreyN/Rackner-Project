@@ -12,6 +12,11 @@ test.describe("auth", () => {
     await expect(page.getByText("credentials stored as salted hashes")).toBeVisible();
   });
 
+  test("signed-out deep link to a new section redirects too", async ({ page }) => {
+    await page.goto("/pipeline");
+    await expect(page).toHaveURL(/\/login$/);
+  });
+
   test("rejects a non-rackner email in mock mode", async ({ page }) => {
     await page.goto("/login");
     await page.getByLabel("Work email").fill("someone@example.com");
@@ -21,18 +26,19 @@ test.describe("auth", () => {
     await expect(page).toHaveURL(/\/login$/);
   });
 
-  test("signs in with a rackner.com email and lands on search", async ({ page }) => {
+  test("signs in with a rackner.com email and lands on the overview", async ({ page }) => {
     await page.goto("/login");
     await page.getByLabel("Work email").fill("lauren@rackner.com");
     await page.getByLabel("Password").fill("correct-horse");
     await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page.getByRole("heading", { name: "Find your next opportunity" })).toBeVisible();
+    await expect(page.getByTestId("welcome")).toHaveText(/^Good (morning|afternoon|evening)$/);
+    await expect(page.getByTestId("capture-timeline")).toBeVisible();
   });
 
   test("sign out returns to /login", async ({ page }) => {
     await signIn(page);
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: "Find your next opportunity" })).toBeVisible();
+    await expect(page.getByTestId("capture-timeline")).toBeVisible();
     await page.getByRole("button", { name: "Account menu" }).click();
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/login$/);

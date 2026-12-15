@@ -9,6 +9,9 @@ async function signIn(page: Page) {
   await page.getByLabel("Work email").fill("remy@rackner.com");
   await page.getByLabel("Password").fill("demo-password");
   await page.getByRole("button", { name: "Sign in" }).click();
+  // Sign-in lands on Overview; these tests work from Search.
+  await expect(page.getByTestId("capture-timeline")).toBeVisible();
+  await page.goto("/search");
   await expect(page.getByRole("heading", { name: "Find your next opportunity" })).toBeVisible();
 }
 

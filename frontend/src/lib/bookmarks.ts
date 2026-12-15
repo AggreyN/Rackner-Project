@@ -1,20 +1,29 @@
 "use client";
 
-// Saved opportunities, per user. Client-persisted in localStorage keyed by
-// the signed-in email, so switching accounts switches lists (and signing in
-// as someone else never leaks another user's saves on a shared machine).
+// Saved opportunities = the user's capture pipeline. Starring adds an
+// opportunity at stage "watching"; the pipeline board moves it toward a bid
+// decision and keeps a note. One list, per user: localStorage keyed by the
+// signed-in email is the synchronous read model (a star or stage change
+// reacts instantly, and switching accounts switches lists), and it is the
+// whole story in mock/offline mode.
 //
-// Saves live on the SERVER (they follow the user across devices and browsers):
-//   GET    /profile/bookmarks          → string[] (opportunity ids)
-//   PUT    /profile/bookmarks/{id}     → save
+// With a backend the list lives on the SERVER and follows the user:
+//   GET    /pipeline                   → PipelineEntry[]
+//   PATCH  /pipeline/{id}              → stage / note (saves if needed)
+//   PUT    /profile/bookmarks/{id}     → save   (the star)
 //   DELETE /profile/bookmarks/{id}     → unsave
-// localStorage stays the synchronous read model — it is what renders, so a
-// star reacts instantly — and it is the whole story in mock/offline mode.
 // Writes go local-first then to the server, and revert if the server refuses.
 
 import { useSyncExternalStore } from "react";
 import { getEmail } from "./auth";
-import { HAS_BACKEND, getBookmarks, removeBookmark, saveBookmark } from "./api";
+import {
+  HAS_BACKEND,
+  getPipeline,
+  removeBookmark,
+  saveBookmark,
+  updatePipeline,
+} from "./api";
+import type { PipelineEntry, PipelineStage } from "./types";
 
 const EVENT = "fdi-bookmarks-changed";
 
@@ -23,37 +32,53 @@ function storageKey(): string | null {
   return email ? `fdi_bookmarks::${email}` : null;
 }
 
-function read(): string[] {
+function fresh(id: string): PipelineEntry {
+  return { opportunity_id: id, stage: "watching", note: "", updated_at: new Date().toISOString() };
+}
+
+function read(): PipelineEntry[] {
   const key = storageKey();
   if (!key) return [];
   try {
     const raw = localStorage.getItem(key);
     const parsed = raw ? (JSON.parse(raw) as unknown) : [];
-    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
+    if (!Array.isArray(parsed)) return [];
+    // Older builds stored bare ids; they become watching entries.
+    return parsed.flatMap((x): PipelineEntry[] =>
+      typeof x === "string"
+        ? [{ ...fresh(x), updated_at: null }]
+        : x && typeof x === "object" && typeof x.opportunity_id === "string"
+          ? [x as PipelineEntry]
+          : []
+    );
   } catch {
     return [];
   }
 }
 
-function write(ids: string[]): void {
+function write(entries: PipelineEntry[]): void {
   const key = storageKey();
   if (!key) return;
-  localStorage.setItem(key, JSON.stringify(ids));
+  localStorage.setItem(key, JSON.stringify(entries));
   window.dispatchEvent(new Event(EVENT));
 }
 
 export function toggleBookmark(id: string): void {
-  const ids = read();
-  const had = ids.includes(id);
-  write(had ? ids.filter((x) => x !== id) : [...ids, id]);
+  const before = read();
+  const had = before.some((e) => e.opportunity_id === id);
+  write(had ? before.filter((e) => e.opportunity_id !== id) : [...before, fresh(id)]);
   if (!HAS_BACKEND) return;
-  const sync = had ? removeBookmark(id) : saveBookmark(id);
-  sync.catch(() => {
-    // The server refused (offline, expired session). Put the star back the
-    // way it was rather than showing a save that did not happen.
-    const now = read();
-    write(had ? [...now, id] : now.filter((x) => x !== id));
-  });
+  (had ? removeBookmark(id) : saveBookmark(id)).catch(() => write(before));
+}
+
+/** Change stage and/or note. Tracking an unsaved opportunity saves it. */
+export function updateEntry(id: string, patch: { stage?: PipelineStage; note?: string }): void {
+  const before = read();
+  const current = before.find((e) => e.opportunity_id === id) ?? fresh(id);
+  const next = { ...current, ...patch, updated_at: new Date().toISOString() };
+  write([...before.filter((e) => e.opportunity_id !== id), next]);
+  if (!HAS_BACKEND) return;
+  updatePipeline(id, patch).catch(() => write(before));
 }
 
 // --- server hydration -------------------------------------------------------
@@ -64,9 +89,10 @@ export function toggleBookmark(id: string): void {
 let hydratedFor: string | null = null;
 let hydrating: Promise<void> | null = null;
 
-/** Pull the signed-in user's saved list from the server once per account.
+/** Pull the signed-in user's pipeline from the server once per account.
  *  Union, not replace: saves made in this browser before the server knew
- *  about them are kept and pushed up, so nothing a user starred disappears. */
+ *  about them are kept and pushed up, so nothing a user starred disappears.
+ *  For entries on both sides the server's stage and note win. */
 export function hydrateBookmarks(): Promise<void> {
   const key = storageKey();
   if (!HAS_BACKEND || !key) return Promise.resolve();
@@ -74,12 +100,16 @@ export function hydrateBookmarks(): Promise<void> {
   hydratedFor = key;
   hydrating = (async () => {
     try {
-      const server = await getBookmarks();
-      const local = read();
-      const merged = Array.from(new Set([...server, ...local]));
-      write(merged);
+      const server = await getPipeline();
+      const serverIds = new Set(server.map((e) => e.opportunity_id));
+      const localOnly = read().filter((e) => !serverIds.has(e.opportunity_id));
+      write([...server, ...localOnly]);
       await Promise.allSettled(
-        local.filter((id) => !server.includes(id)).map((id) => saveBookmark(id))
+        localOnly.map((e) =>
+          e.stage === "watching" && !e.note
+            ? saveBookmark(e.opportunity_id)
+            : updatePipeline(e.opportunity_id, { stage: e.stage, note: e.note })
+        )
       );
     } catch {
       // Offline or a dead session: localStorage keeps working on its own.
@@ -89,7 +119,7 @@ export function hydrateBookmarks(): Promise<void> {
 }
 
 export function isBookmarked(id: string): boolean {
-  return read().includes(id);
+  return read().some((e) => e.opportunity_id === id);
 }
 
 // --- reactive subscription (shared across every component) ------------------
@@ -103,18 +133,27 @@ function subscribe(onChange: () => void): () => void {
   };
 }
 
-// useSyncExternalStore needs a referentially-stable snapshot; cache the
-// serialized form and only produce a new array when the contents change.
-let cache: { raw: string; ids: string[] } = { raw: "[]", ids: [] };
+// useSyncExternalStore needs referentially-stable snapshots; cache on the
+// serialized form and derive the id list from the same entries.
+let cache: { raw: string; entries: PipelineEntry[]; ids: string[] } = {
+  raw: "[]",
+  entries: [],
+  ids: [],
+};
 
-function getSnapshot(): string[] {
-  const ids = read();
-  const raw = JSON.stringify(ids);
-  if (raw !== cache.raw) cache = { raw, ids };
-  return cache.ids;
+function snapshot() {
+  const entries = read();
+  const raw = JSON.stringify(entries);
+  if (raw !== cache.raw) cache = { raw, entries, ids: entries.map((e) => e.opportunity_id) };
+  return cache;
 }
 
 /** Reactive list of the signed-in user's saved opportunity ids. */
 export function useBookmarks(): string[] {
-  return useSyncExternalStore(subscribe, getSnapshot, () => cache.ids);
+  return useSyncExternalStore(subscribe, () => snapshot().ids, () => cache.ids);
+}
+
+/** Reactive pipeline entries (stage + note per saved opportunity). */
+export function usePipeline(): PipelineEntry[] {
+  return useSyncExternalStore(subscribe, () => snapshot().entries, () => cache.entries);
 }

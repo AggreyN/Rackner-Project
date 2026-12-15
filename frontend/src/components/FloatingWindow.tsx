@@ -7,6 +7,7 @@
 // viewport so the window can never be dragged somewhere unrecoverable.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Icon from "./Icon";
 
 const MIN_W = 300;
 const MIN_H = 280;
@@ -99,9 +100,9 @@ export default function FloatingWindow({ title, onClose, children, initial }: Pr
           onClick={onClose}
           aria-label="Close"
           data-testid="floating-window-close"
-          className="rounded px-1.5 text-white/80 hover:bg-white/10 hover:text-white"
+          className="rounded p-1 text-white/80 hover:bg-white/10 hover:text-white"
         >
-          ✕
+          <Icon name="close" size={16} />
         </button>
       </div>
 

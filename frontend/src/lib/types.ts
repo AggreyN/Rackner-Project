@@ -257,6 +257,36 @@ export interface ChatMessage {
   citations?: ChatCitation[];
 }
 
+// ---------- pipeline (a saved opportunity's capture stage) ----------
+
+export type PipelineStage =
+  | "watching"
+  | "qualifying"
+  | "pursuing"
+  | "submitted"
+  | "won"
+  | "lost"
+  | "no_bid";
+
+/** One tracked opportunity. Starring adds it at "watching". */
+export interface PipelineEntry {
+  opportunity_id: string;
+  stage: PipelineStage;
+  note: string;
+  updated_at: string | null; // ISO 8601
+}
+
+/** Board columns, in capture order. The last three are decisions. */
+export const PIPELINE_STAGES: Array<{ key: PipelineStage; label: string; decided?: boolean }> = [
+  { key: "watching", label: "Watching" },
+  { key: "qualifying", label: "Qualifying" },
+  { key: "pursuing", label: "Pursuing" },
+  { key: "submitted", label: "Submitted" },
+  { key: "won", label: "Won", decided: true },
+  { key: "lost", label: "Lost", decided: true },
+  { key: "no_bid", label: "No-bid", decided: true },
+];
+
 // ---------- display constants ----------
 
 export const TIME_BUCKET_LABELS: Record<TimeBucket, string> = {

@@ -7,7 +7,6 @@
 
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
-import TopBar from "@/components/TopBar";
 import CompatibilityPanel from "@/components/CompatibilityPanel";
 import ObligationsPanel, { type CiteTarget } from "@/components/ObligationsPanel";
 import SourcePane from "@/components/SourcePane";
@@ -16,31 +15,35 @@ import ContactPanel from "@/components/ContactPanel";
 import ChatPanel from "@/components/ChatPanel";
 import FloatingWindow from "@/components/FloatingWindow";
 import BookmarkStar from "@/components/BookmarkStar";
-import SavedDrawer from "@/components/SavedDrawer";
+import Icon from "@/components/Icon";
+import StageSelect from "@/components/StageSelect";
 import { useChat } from "@/hooks/useChat";
-import { useRequireAuth } from "@/hooks/useRequireAuth";
-import {
-  getAnalysis,
-  getContact,
-  getOpportunity,
-  getProfile,
-  getSourceDocument,
-  getSpend,
-} from "@/lib/api";
+import { getAnalysis, getContact, getOpportunity, getSourceDocument, getSpend } from "@/lib/api";
+import { usePipeline } from "@/lib/bookmarks";
 import type {
   Analysis,
   ContactResult,
   OpportunitySummary,
-  Profile,
   SourceDocument,
   SpendSummary,
 } from "@/lib/types";
 
+/** Star to track; once tracked, the stage is one select away. */
+function TrackControl({ id }: { id: string }) {
+  const entry = usePipeline().find((e) => e.opportunity_id === id);
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      {entry && (
+        <StageSelect id={id} stage={entry.stage} label="Pipeline stage" testId="workspace-stage" />
+      )}
+      <BookmarkStar id={id} size="md" />
+    </div>
+  );
+}
+
 export default function OpportunityPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const { ready, email } = useRequireAuth();
 
-  const [profile, setProfile] = useState<Profile | null>(null);
   const [opp, setOpp] = useState<OpportunitySummary | null>(null);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [doc, setDoc] = useState<SourceDocument | null>(null);
@@ -70,8 +73,6 @@ export default function OpportunityPage({ params }: { params: Promise<{ id: stri
   }, [analysis, error]);
 
   useEffect(() => {
-    if (!ready) return;
-    if (email) getProfile(email).then(setProfile).catch(() => {});
     getOpportunity(id)
       .then(setOpp)
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
@@ -83,15 +84,13 @@ export default function OpportunityPage({ params }: { params: Promise<{ id: stri
       .catch(() => setDocMissing(true));
     getSpend(id).then(setSpend).catch(() => {});
     getContact(id).then(setContact).catch(() => {});
-  }, [ready, email, id]);
+  }, [id]);
 
   function handleCite(target: CiteTarget) {
     setCite(target);
     setCollapsed(false); // desktop: make sure the evidence is visible
     setMobilePane("source"); // mobile: flip to the document
   }
-
-  if (!ready) return <main className="min-h-screen bg-[#f5f7f9]" />;
 
   const subLine = opp
     ? [
@@ -113,9 +112,9 @@ export default function OpportunityPage({ params }: { params: Promise<{ id: stri
     : "";
 
   return (
-    <main className="flex h-screen flex-col bg-[#f5f7f9]">
-      <TopBar profile={profile} />
-
+    // Fills the viewport under the shell: minus the phone top bar (3.25rem)
+    // and tab bar (4rem) below lg; the desktop rail sits beside, not above.
+    <main className="flex h-[calc(100dvh-7.25rem)] flex-col bg-[#f5f7f9] lg:h-dvh">
       {/* mobile pane toggle */}
       <div className="flex border-b border-[#d7dee6] bg-white lg:hidden">
         {(["analysis", "source"] as const).map((p) => (
@@ -138,17 +137,18 @@ export default function OpportunityPage({ params }: { params: Promise<{ id: stri
         {/* LEFT — analysis */}
         <div
           className={
-            "min-w-0 overflow-y-auto px-4 py-5 sm:px-6 " +
+            "min-w-0 overflow-y-auto px-4 pb-8 pt-5 sm:px-6 " +
             (mobilePane === "analysis" ? "block " : "hidden ") +
             "w-full lg:block " +
             (collapsed ? "lg:flex-1" : "lg:w-[52%]")
           }
         >
           <Link
-            href="/"
-            className="mb-3 inline-flex items-center gap-1.5 text-[13px] text-[#16324f] hover:underline"
+            href="/search"
+            className="mb-3 inline-flex items-center gap-1 text-[13px] text-[#16324f] hover:underline"
           >
-            ← Back to search
+            <Icon name="back" size={14} />
+            Back to search
           </Link>
 
           {error && (
@@ -161,7 +161,7 @@ export default function OpportunityPage({ params }: { params: Promise<{ id: stri
             <h1 className="min-w-0 flex-1 text-lg font-semibold leading-snug text-[#16324f]">
               {opp?.title ?? "Loading opportunity…"}
             </h1>
-            <BookmarkStar id={id} size="md" />
+            <TrackControl id={id} />
           </div>
           <p className="mb-4 mt-0.5 text-xs text-[#51606f]">{subLine}</p>
 
@@ -253,19 +253,29 @@ export default function OpportunityPage({ params }: { params: Promise<{ id: stri
         </div>
       </div>
 
-      {/* Anvil launcher — bottom-left, always reachable without scrolling
-          past the obligations. Hidden while the window is open. */}
-      {!chatOpen && (
-        <button
-          onClick={() => setChatOpen(true)}
-          data-testid="anvil-launcher"
-          aria-label="Open Anvil AI chat"
-          className="fixed bottom-5 left-5 z-30 flex h-13 items-center gap-2 rounded-full bg-[#16324f] px-4 py-3 text-sm font-semibold text-white shadow-[0_6px_18px_rgba(22,50,79,.35)] hover:bg-[#0f2438]"
-        >
-          <span className="text-lg leading-none">💬</span>
-          <span className="hidden sm:inline">Ask Anvil</span>
-        </button>
-      )}
+      {/* Anvil launcher — bottom-left, in its own strip so it never sits on
+          top of an obligation; always reachable without scrolling. Hidden
+          while the window is open. */}
+      <div className="flex h-[68px] shrink-0 items-center gap-3 border-t border-[#d7dee6] bg-white px-4 sm:px-6">
+        {chatOpen ? (
+          <span className="text-sm text-[#51606f]">Anvil is open — drag its window anywhere.</span>
+        ) : (
+          <>
+            <button
+              onClick={() => setChatOpen(true)}
+              data-testid="anvil-launcher"
+              aria-label="Open Anvil AI chat"
+              className="flex items-center gap-2 rounded-full bg-[#16324f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0f2438]"
+            >
+              <Icon name="chat" size={18} />
+              Ask Anvil
+            </button>
+            <span className="hidden text-sm text-[#51606f] sm:inline">
+              Questions about this solicitation, answered with citations.
+            </span>
+          </>
+        )}
+      </div>
 
       {chatOpen && (
         <FloatingWindow title="Anvil AI" onClose={() => setChatOpen(false)}>
@@ -281,8 +291,6 @@ export default function OpportunityPage({ params }: { params: Promise<{ id: stri
           />
         </FloatingWindow>
       )}
-
-      <SavedDrawer />
     </main>
   );
 }

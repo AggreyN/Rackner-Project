@@ -11,6 +11,7 @@ import Link from "next/link";
 import type { OpportunitySummary } from "@/lib/types";
 import { RECOMPETE_WINDOW } from "@/lib/types";
 import BookmarkStar from "./BookmarkStar";
+import Icon from "./Icon";
 import ScoreBadge from "./ScoreBadge";
 
 function inCaptureWindow(months: number): boolean {
@@ -40,11 +41,11 @@ export default function OpportunityCard({ opp }: { opp: OpportunitySummary }) {
               className={
                 "mb-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide " +
                 (inCaptureWindow(months)
-                  ? "bg-[#e3f2ea] text-[#1e7a46]"
+                  ? "bg-[#fff3bf] text-[#6b4e00]"
                   : "bg-[#f5f7f9] text-[#51606f]")
               }
             >
-              {inCaptureWindow(months) ? "◎ Capture window" : "Expiring award"}
+              {inCaptureWindow(months) ? "Capture window" : "Expiring award"}
             </span>
           )}
           <h4 className="text-[15px] font-semibold leading-snug text-[#16324f]">{opp.title}</h4>
@@ -58,18 +59,22 @@ export default function OpportunityCard({ opp }: { opp: OpportunitySummary }) {
 
       <p className="mt-2 text-[13px] leading-relaxed text-[#1f2933]">{opp.description}</p>
 
-      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-[#51606f]">
+      <div className="tabular mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#51606f]">
         {isRecompete ? (
           <span
-            className={inCaptureWindow(months) ? "font-semibold text-[#1e7a46]" : undefined}
+            className={
+              "flex items-center gap-1 " +
+              (inCaptureWindow(months) ? "font-semibold text-[#16324f]" : "")
+            }
             title={opp.expiry_date ? `Period of performance ends ${opp.expiry_date}` : undefined}
           >
-            ⏳ Expires in {months} months
+            <Icon name="calendar" size={14} />
+            Expires in {months} months
           </span>
         ) : (
           opp.days_to_close !== null && (
-            <span>
-              ⏱{" "}
+            <span className="flex items-center gap-1">
+              <Icon name="clock" size={14} />
               {opp.days_to_close < 0
                 ? "Closed"
                 : opp.kind === "baa"
@@ -78,7 +83,12 @@ export default function OpportunityCard({ opp }: { opp: OpportunitySummary }) {
             </span>
           )
         )}
-        {opp.est_value && <span>💲 {opp.est_value}</span>}
+        {opp.est_value && (
+          <span className="flex items-center gap-1">
+            <Icon name="dollar" size={14} />
+            {opp.est_value}
+          </span>
+        )}
         <span>{opp.incumbent ? `Incumbent: ${opp.incumbent}` : "Incumbent: none (new)"}</span>
       </div>
     </Link>

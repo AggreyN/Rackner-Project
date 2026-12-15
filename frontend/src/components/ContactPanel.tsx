@@ -6,6 +6,7 @@
 // auto-contact; a human stays in the loop).
 
 import type { ContactResult } from "@/lib/types";
+import Icon from "./Icon";
 
 export default function ContactPanel({ contact }: { contact: ContactResult }) {
   const initials = contact.name
@@ -41,8 +42,9 @@ export default function ContactPanel({ contact }: { contact: ContactResult }) {
             <span className="rounded-md bg-[#f5f7f9] px-2 py-1 font-mono text-[12.5px] text-[#16324f]">
               {contact.email}
             </span>
-            <span className="text-[10.5px] text-[#1e7a46]">
-              ✓ {Math.round(contact.confidence * 100)}% verified
+            <span className="inline-flex items-center gap-1 text-xs text-[#1e7a46]">
+              <Icon name="check" size={13} />
+              {Math.round(contact.confidence * 100)}% verified
             </span>
           </div>
         </div>
@@ -50,12 +52,15 @@ export default function ContactPanel({ contact }: { contact: ContactResult }) {
 
       {contact.active_solicitation && (
         <div
-          className="mt-3 rounded-md border border-[#eeddba] bg-[#fbf4e6] px-2.5 py-2 text-[11px] leading-relaxed text-[#9a6a1e]"
+          className="mt-3 flex gap-2 rounded-md border border-[#eeddba] bg-[#fbf4e6] px-2.5 py-2 text-xs leading-relaxed text-[#7a5416]"
           data-testid="integrity-flag"
         >
-          ⚠ Procurement Integrity: this is an <b>active solicitation</b>. Log the contact now;
-          direct outreach is appropriate during sources-sought / pre-RFP windows or via the
-          official Q&amp;A channel — not for backchanneling. Human review required.
+          <Icon name="alert" size={15} className="mt-px shrink-0" />
+          <span>
+            Procurement Integrity: this is an <b>active solicitation</b>. Log the contact now;
+            direct outreach is appropriate during sources-sought / pre-RFP windows or via the
+            official Q&amp;A channel — not for backchanneling. Human review required.
+          </span>
         </div>
       )}
     </div>

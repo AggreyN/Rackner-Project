@@ -8,6 +8,7 @@
 import { useState } from "react";
 import type { Obligation } from "@/lib/types";
 import { TIME_BUCKET_LABELS, TIME_BUCKET_ORDER } from "@/lib/types";
+import Icon from "./Icon";
 
 export interface CiteTarget {
   section: string;
@@ -104,11 +105,12 @@ function ObligationRow({
       </button>
       <span
         className={
-          "mt-1.5 inline-block text-[10.5px] " +
+          "mt-1.5 inline-flex items-center gap-1 text-xs " +
           (o.verified ? "text-[#1e7a46]" : "text-[#9a6a1e]")
         }
       >
-        {o.verified ? "✓ quote verified in source" : "⚠ quote not verified — treat with caution"}
+        <Icon name={o.verified ? "check" : "alert"} size={13} />
+        {o.verified ? "Quote verified in source" : "Quote not verified — treat with caution"}
       </span>
     </div>
   );

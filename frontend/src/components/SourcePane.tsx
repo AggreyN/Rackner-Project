@@ -22,6 +22,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SourceDocument } from "@/lib/types";
 import type { CiteTarget } from "./ObligationsPanel";
+import Icon from "./Icon";
 
 /** Either dimension flips the pane into large-document mode. */
 const LARGE_DOC_SECTIONS = 20;
@@ -238,7 +239,7 @@ export default function SourcePane({ doc, unavailable, cite, collapsed, onToggle
                       data-testid="section-toggle"
                       className="mt-2 flex w-full items-baseline gap-2 border-b border-[#f5f7f9] py-1 text-left first:mt-0 hover:bg-[#f5f7f9]"
                     >
-                      <span className="text-[#51606f]">{open ? "▾" : "▸"}</span>
+                      <Icon name={open ? "down" : "forward"} size={14} className="shrink-0 self-center text-[#51606f]" />
                       <span className="min-w-0 truncate text-[13px] font-semibold text-[#16324f]">
                         {s.heading || s.ref}
                       </span>

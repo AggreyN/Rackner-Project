@@ -1,9 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // The dev-tools badge defaults to bottom-left — the Anvil launcher's spot.
-  // Dev-only cosmetic, but it also blocks clicks in tests; move it clear.
-  devIndicators: { position: "bottom-right" },
+  // Every corner is taken (Anvil launcher bottom-left, the phone tab bar's
+  // Settings bottom-right, brand and account up top), and the badge blocks
+  // clicks in tests. Hidden; compile and runtime errors still surface.
+  devIndicators: false,
 };
 
 export default nextConfig;

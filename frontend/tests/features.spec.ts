@@ -10,6 +10,9 @@ async function signIn(page: Page, email = "remy@rackner.com") {
   await page.getByLabel("Work email").fill(email);
   await page.getByLabel("Password").fill("demo-password");
   await page.getByRole("button", { name: "Sign in" }).click();
+  // Sign-in lands on Overview; these tests work from Search.
+  await expect(page.getByTestId("capture-timeline")).toBeVisible();
+  await page.goto("/search");
   await expect(page.getByRole("heading", { name: "Find your next opportunity" })).toBeVisible();
 }
 
@@ -142,62 +145,64 @@ test("imported documents get the same click-to-cite grounding", async ({ page, i
   await expect(page.getByTestId("cite-highlight")).toContainText("monthly progress report");
 });
 
-// ---------- bookmarks & saved drawer ----------
+// ---------- starring = tracking in the pipeline ----------
 
-test("starring a card saves it; the drawer lists and opens it", async ({ page }) => {
+test("starring a card adds it to the pipeline, which opens it", async ({ page }) => {
   await signIn(page);
-  await expect(page.getByTestId("saved-tab")).toContainText("0");
-
   const card = page.getByTestId("opportunity-card").filter({ hasText: "Managed Cybersecurity" });
   await card.getByTestId("bookmark-star").click();
   // Starring must not navigate — the card is a link.
   await expect(page.getByRole("heading", { name: "Find your next opportunity" })).toBeVisible();
-  await expect(page.getByTestId("saved-tab")).toContainText("1");
+  await expect(card.getByTestId("bookmark-star")).toHaveAttribute("aria-pressed", "true");
 
-  await page.getByTestId("saved-tab").click();
-  const drawer = page.getByTestId("saved-drawer");
-  await expect(drawer).toBeVisible();
-  const item = page.getByTestId("saved-item").filter({ hasText: "Managed Cybersecurity" });
-  await expect(item).toBeVisible();
+  await page.goto("/pipeline");
+  const tracked = page
+    .getByTestId("column-watching")
+    .getByTestId("pipeline-card")
+    .filter({ hasText: "Managed Cybersecurity" });
+  await expect(tracked).toBeVisible();
 
-  await item.click();
+  await tracked.getByRole("link").click();
   await expect(page).toHaveURL(/\/opportunity\/disa-soc-0042/);
   await expect(page.getByTestId("fit-donut")).toBeVisible({ timeout: 20_000 });
 });
 
-test("unstarring from the drawer removes it", async ({ page }) => {
+test("untracking from the board removes it", async ({ page }) => {
   await signIn(page);
   await page
     .getByTestId("opportunity-card")
     .filter({ hasText: "Managed Cybersecurity" })
     .getByTestId("bookmark-star")
     .click();
-  await page.getByTestId("saved-tab").click();
-  await page.getByTestId("saved-item").getByTestId("bookmark-star").click();
-  await expect(page.getByTestId("saved-item")).toHaveCount(0);
-  await expect(page.getByTestId("saved-drawer")).toContainText("Nothing saved yet");
+  await page.goto("/pipeline");
+  await page.getByTestId("pipeline-card").getByTestId("untrack").click();
+  await expect(page.getByTestId("pipeline-card")).toHaveCount(0);
+  await expect(page.getByTestId("pipeline-empty")).toBeVisible();
 });
 
-test("bookmarks are per user", async ({ page }) => {
+test("the pipeline is per user", async ({ page }) => {
   await signIn(page, "remy@rackner.com");
   await page
     .getByTestId("opportunity-card")
     .filter({ hasText: "Managed Cybersecurity" })
     .getByTestId("bookmark-star")
     .click();
-  await expect(page.getByTestId("saved-tab")).toContainText("1");
+  await page.goto("/pipeline");
+  await expect(page.getByTestId("pipeline-card")).toHaveCount(1);
 
-  // Sign out, sign in as someone else — their list is empty.
+  // Sign out, sign in as someone else — their pipeline is empty.
   await page.getByRole("button", { name: "Account menu" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await signIn(page, "kaliza@rackner.com");
-  await expect(page.getByTestId("saved-tab")).toContainText("0");
+  await page.goto("/pipeline");
+  await expect(page.getByTestId("pipeline-empty")).toBeVisible();
 
-  // And Remy's save is still there when he returns.
+  // And Remy's card is still there when he returns.
   await page.getByRole("button", { name: "Account menu" }).click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await signIn(page, "remy@rackner.com");
-  await expect(page.getByTestId("saved-tab")).toContainText("1");
+  await page.goto("/pipeline");
+  await expect(page.getByTestId("pipeline-card")).toHaveCount(1);
 });
 
 // ---------- neutral mode (no lifecycle plan) ----------
@@ -210,15 +215,16 @@ test("removing the lifecycle plan makes search and suggestions unscored", async 
     page.getByTestId("opportunity-card").filter({ hasText: "Managed Cybersecurity" })
   ).toContainText("82");
 
-  // Remove the plan. Removal is destructive (analyses reset), so it asks
-  // first — Playwright dismisses dialogs by default, which would silently
-  // no-op the whole test.
-  await page.getByRole("button", { name: /Lifecycle plan on file/ }).click();
+  // Remove the plan (Settings). Removal is destructive (analyses reset), so
+  // it asks first — Playwright dismisses dialogs by default, which would
+  // silently no-op the whole test.
+  await page.goto("/settings");
   page.once("dialog", (d) => d.accept());
   await page.getByTestId("remove-plan").click();
-  await expect(page.getByRole("button", { name: "Add lifecycle plan" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Add lifecycle plan" })).toBeVisible();
 
   // Suggestions re-rank neutrally: no fit numbers, dash badges instead.
+  await page.getByRole("link", { name: "Search" }).click();
   await expect(page.getByText("Add your lifecycle plan to rank these by fit")).toBeVisible();
   await expect(
     page.getByTestId("opportunity-card").filter({ hasText: "Managed Cybersecurity" })

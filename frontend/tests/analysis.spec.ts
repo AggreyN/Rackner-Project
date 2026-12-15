@@ -33,7 +33,7 @@ test.describe("obligations", () => {
   test("groups by time with verified citations, and can regroup by type", async ({ page }) => {
     await expect(page.getByTestId("obligation")).toHaveCount(4);
     await expect(page.getByRole("heading", { name: /^Immediate \(\d+\)$/ })).toBeVisible();
-    await expect(page.getByText("✓ quote verified in source").first()).toBeVisible();
+    await expect(page.getByText("Quote verified in source").first()).toBeVisible();
     await page.getByRole("button", { name: "By type" }).click();
     await expect(page.getByRole("heading", { name: /^Submission \(\d+\)$/ })).toBeVisible();
     await expect(page.getByRole("heading", { name: /^Certification \(\d+\)$/ })).toBeVisible();
@@ -60,7 +60,7 @@ test.describe("obligations", () => {
 
   test("an unverified quote is flagged, not hidden", async ({ page }) => {
     await page.goto("/opportunity/af-devsecops-0107");
-    await expect(page.getByText("⚠ quote not verified — treat with caution")).toBeVisible();
+    await expect(page.getByText("Quote not verified — treat with caution")).toBeVisible();
   });
 });
 

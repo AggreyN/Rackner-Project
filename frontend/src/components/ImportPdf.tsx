@@ -7,6 +7,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { importOpportunityPdf } from "@/lib/api";
+import Icon from "./Icon";
 
 export default function ImportPdf() {
   const router = useRouter();
@@ -33,10 +34,15 @@ export default function ImportPdf() {
         onClick={() => inputRef.current?.click()}
         disabled={busy !== null}
         data-testid="import-pdf"
-        className="rounded-lg border border-[#d7dee6] bg-white px-4 py-3 text-sm font-semibold text-[#16324f] hover:border-[#16324f] disabled:opacity-60"
+        className="flex items-center justify-center gap-2 rounded-lg border border-[#d7dee6] bg-white px-4 py-3 text-sm font-semibold text-[#16324f] hover:border-[#16324f] disabled:opacity-60"
         title="Analyze a contract that isn't on SAM.gov"
       >
-        {busy ?? "⇪ Import PDF"}
+        {busy ?? (
+          <>
+            <Icon name="upload" size={16} />
+            Import PDF
+          </>
+        )}
       </button>
       <input
         ref={inputRef}

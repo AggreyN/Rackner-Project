@@ -1,31 +1,24 @@
 "use client";
 
-// Home — search-first landing (build plan §1 step 3), plus the recompete
-// radar. Search runs over live SAM.gov solicitations; the timing filter can
+// Search — SAM.gov notices plus the recompete radar. The timing filter can
 // switch the whole view to EXPIRING AWARDS from USAspending — contracts
 // ending in 12–18 months, which is when capture work actually starts.
 //
 // Navigation model: the URL is the source of truth for what's showing.
-// A search is `/?q=cyber` (+ `&timing=…`), a real browser-history entry —
-// so Back from an opportunity returns to the RESULTS, not a reset home page,
-// and results pages are shareable/refreshable. The re-fetch on Back is free:
-// the backend's search freshness ledger serves repeats from cache.
+// A search is `/search?q=cyber` (+ `&timing=…`), a real browser-history
+// entry — so Back from an opportunity returns to the RESULTS, and results
+// pages are shareable/refreshable. The re-fetch on Back is free: the backend
+// serves searches from its imported SAM extract / cache.
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import TopBar from "@/components/TopBar";
+import Icon from "@/components/Icon";
 import OpportunityCard from "@/components/OpportunityCard";
 import TimingFilter from "@/components/TimingFilter";
 import ImportPdf from "@/components/ImportPdf";
-import SavedDrawer from "@/components/SavedDrawer";
-import { useRequireAuth } from "@/hooks/useRequireAuth";
-import { getProfile, getSuggested, searchOpportunities } from "@/lib/api";
-import type {
-  OpportunitySummary,
-  Profile,
-  SearchFilters,
-  TimingPreset,
-} from "@/lib/types";
+import { useProfile } from "@/hooks/useProfile";
+import { getSuggested, searchOpportunities } from "@/lib/api";
+import type { OpportunitySummary, SearchFilters, TimingPreset } from "@/lib/types";
 import { TIMING_PRESETS } from "@/lib/types";
 
 function presetFromUrl(raw: string | null): TimingPreset {
@@ -38,16 +31,16 @@ function filtersFor(preset: TimingPreset): SearchFilters {
 
 // useSearchParams requires a Suspense boundary on a prerendered route; the
 // fallback matches the page background so there is no flash.
-export default function Home() {
+export default function SearchPage() {
   return (
-    <Suspense fallback={<main className="min-h-screen bg-[#f5f7f9]" />}>
-      <HomeInner />
+    <Suspense fallback={<main className="min-h-dvh bg-[#f5f7f9]" />}>
+      <SearchInner />
     </Suspense>
   );
 }
 
-function HomeInner() {
-  const { ready, email } = useRequireAuth();
+function SearchInner() {
+  const { profile } = useProfile();
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -55,9 +48,7 @@ function HomeInner() {
   const urlQuery = searchParams.get("q");
   const preset = presetFromUrl(searchParams.get("timing"));
   const searchMode = urlQuery !== null || preset !== "all";
-  const filters = filtersFor(preset);
 
-  const [profile, setProfile] = useState<Profile | null>(null);
   const [query, setQuery] = useState(urlQuery ?? ""); // input box text
 
   // Keep the input box in sync with the URL (Back/Forward, a new search)
@@ -79,10 +70,6 @@ function HomeInner() {
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const loadProfile = useCallback(() => {
-    if (email) getProfile(email).then(setProfile).catch(() => {});
-  }, [email]);
-
   const loadSuggested = useCallback(() => {
     // A failed fetch and a successful-but-empty feed are different states —
     // collapsing both into [] showed a false "check the backend" banner on
@@ -96,25 +83,22 @@ function HomeInner() {
       });
   }, []);
 
-  useEffect(() => {
-    if (!ready) return;
-    loadProfile();
-  }, [ready, loadProfile]);
+  // Re-rank suggestions when the lifecycle plan changes (Settings).
+  const hasPlan = !!profile?.lifecycle;
 
   // The URL drives what's on screen. Runs on first load, on every search
   // submit (router.push), and on Back/Forward — which is exactly what makes
   // history navigation land on the right view.
   useEffect(() => {
-    if (!ready) return;
+    // The loading flags must flip synchronously with the fetch they describe —
+    // deferring them would let the previous result render as if it were
+    // current. Intentional, so the cascading-render rule is suppressed here.
+    /* eslint-disable react-hooks/set-state-in-effect */
     if (!searchMode) {
       loadSuggested();
       return;
     }
     let cancelled = false;
-    // The loading flags must flip synchronously with the fetch they describe —
-    // deferring them would let the previous result render as if it were
-    // current. Intentional, so the cascading-render rule is suppressed here.
-    /* eslint-disable react-hooks/set-state-in-effect */
     setError(null);
     setBusy(true);
     /* eslint-enable react-hooks/set-state-in-effect */
@@ -140,7 +124,7 @@ function HomeInner() {
       setBusy(false); // leaving search mid-flight must not wedge the button
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, urlQuery, preset, loadSuggested]);
+  }, [urlQuery, preset, loadSuggested, hasPlan]);
 
   /** Push the view into the URL — a history entry the Back button can return to. */
   function navigate(q: string | null, nextPreset: TimingPreset) {
@@ -148,7 +132,7 @@ function HomeInner() {
     if (q !== null) params.set("q", q);
     if (nextPreset !== "all") params.set("timing", nextPreset);
     const qs = params.toString();
-    router.push(qs ? `/?${qs}` : "/");
+    router.push(qs ? `/search?${qs}` : "/search");
   }
 
   // Changing the timing filter re-runs whichever view is showing, so the
@@ -161,8 +145,6 @@ function HomeInner() {
     }
   }
 
-  if (!ready) return <main className="min-h-screen bg-[#f5f7f9]" />;
-
   const showingSearch = searchMode;
   // Settled = not fetching AND the results on screen match the current URL.
   // The instant params change this flips false — the same commit that first
@@ -170,20 +152,11 @@ function HomeInner() {
   const settled = !busy && loadedKey === `${urlQuery ?? ""}|${preset}`;
 
   return (
-    <main className="min-h-screen bg-[#f5f7f9]">
-      <TopBar
-        profile={profile}
-        onLifecycleUpdated={() => {
-          setSuggested(null); // show the skeleton while re-ranking
-          loadProfile();
-          loadSuggested();
-        }}
-      />
-
-      <div className="mx-auto max-w-5xl px-4 pb-16 pt-8 sm:px-6">
-        <h2 className="text-2xl font-semibold text-[#16324f]">Find your next opportunity</h2>
+    <main className="flex-1 bg-[#f5f7f9]">
+      <div className="max-w-5xl px-4 pb-16 pt-6 sm:px-8">
+        <h1 className="text-2xl font-semibold text-[#16324f]">Find your next opportunity</h1>
         <p className="mt-0.5 text-sm text-[#51606f]">
-          Search live SAM.gov solicitations, or work backwards from contracts about to expire.
+          Search SAM.gov solicitations, or work backwards from contracts about to expire.
         </p>
 
         <form
@@ -193,15 +166,16 @@ function HomeInner() {
           }}
           className="mt-4 flex flex-col gap-2.5 sm:flex-row"
         >
-          <div className="flex flex-1 items-center gap-2.5 rounded-lg border border-[#d7dee6] bg-white px-4 py-3">
-            <span className="text-[#51606f]">🔍</span>
+          <label className="flex flex-1 items-center gap-2.5 rounded-lg border border-[#d7dee6] bg-white px-4 py-3 focus-within:border-[#16324f] focus-within:shadow-[0_0_0_3px_#e3e9f0]">
+            <Icon name="search" className="shrink-0 text-[#51606f]" />
+            <span className="sr-only">Search opportunities</span>
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search by keyword, agency, NAICS, set-aside, or incumbent…"
               className="w-full text-[15px] focus:outline-none"
             />
-          </div>
+          </label>
           <button
             type="submit"
             disabled={busy}
@@ -219,13 +193,13 @@ function HomeInner() {
         {showingSearch ? (
           <section className="mt-8" data-testid="results" data-busy={!settled}>
             <div className="mb-3 flex items-center justify-between gap-3">
-              <h3 className="text-base font-semibold text-[#16324f]">
+              <h2 className="text-base font-semibold text-[#16324f]">
                 {!settled
                   ? "Searching…"
                   : `${results.length} result${results.length === 1 ? "" : "s"}${
                       (urlQuery ?? "").trim() ? ` for “${(urlQuery ?? "").trim()}”` : ""
                     }`}
-              </h3>
+              </h2>
               <button
                 onClick={() => {
                   setResults([]);
@@ -271,10 +245,10 @@ function HomeInner() {
         ) : (
           <section className="mt-8">
             <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="text-base font-semibold text-[#16324f]">Suggested for Rackner</h3>
+              <h2 className="text-base font-semibold text-[#16324f]">Suggested matches</h2>
               <span className="text-xs text-[#51606f]">
                 {profile?.lifecycle
-                  ? "Ranked against your Opportunity Lifecycle plan · updated today"
+                  ? "Ranked against your Opportunity Lifecycle plan"
                   : "Add your lifecycle plan to rank these by fit"}
               </span>
             </div>
@@ -288,7 +262,7 @@ function HomeInner() {
               <p className="border border-[#d7dee6] bg-white p-6 text-sm text-[#51606f]">
                 {suggestedError
                   ? "Couldn't load suggestions. Check the backend connection and retry."
-                  : "No suggestions yet — the live SAM.gov feed refreshes throughout the day. Try a search above, or add your lifecycle plan to get matches ranked by fit."}
+                  : "No suggestions yet — the SAM.gov feed refreshes daily. Try a search above, or add your lifecycle plan to get matches ranked by fit."}
               </p>
             ) : (
               <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
@@ -300,8 +274,6 @@ function HomeInner() {
           </section>
         )}
       </div>
-
-      <SavedDrawer />
     </main>
   );
 }

@@ -9,6 +9,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { login } from "@/lib/api";
 import { isSignedIn, setSession } from "@/lib/auth";
+import Icon from "@/components/Icon";
 
 // useSearchParams needs a Suspense boundary at build time.
 export default function LoginPage() {
@@ -52,8 +53,10 @@ function LoginInner() {
         onSubmit={handleSubmit}
         className="w-full max-w-[380px] rounded-lg bg-white p-8 shadow-[0_10px_40px_rgba(0,0,0,.25)]"
       >
-        <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg bg-[#16324f] text-2xl font-bold text-white">
-          ◆
+        <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg bg-[#16324f]">
+          <svg width="18" height="18" viewBox="0 0 14 14" aria-hidden>
+            <path d="M7 0l7 7-7 7-7-7z" fill="#ffffff" />
+          </svg>
         </div>
         <h1 className="text-xl font-semibold text-[#16324f]">Rackner FDI</h1>
         <p className="mb-5 text-[13px] text-[#51606f]">Federal Document Intelligence</p>
@@ -104,8 +107,9 @@ function LoginInner() {
           {busy ? "Signing in…" : "Sign in"}
         </button>
 
-        <p className="mt-4 text-center text-[11.5px] leading-relaxed text-[#51606f]">
-          🔒 Encrypted in transit · credentials stored as salted hashes · runs in an isolated
+        <p className="mt-4 flex gap-1.5 text-xs leading-relaxed text-[#51606f]">
+          <Icon name="lock" size={14} className="mt-0.5 shrink-0" />
+          Encrypted in transit · credentials stored as salted hashes · runs in an isolated
           container
         </p>
       </form>

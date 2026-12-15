@@ -34,6 +34,8 @@ import type {
   ContactResult,
   LifecycleProfile,
   OpportunitySummary,
+  PipelineEntry,
+  PipelineStage,
   Profile,
   SearchFilters,
   SourceDocument,
@@ -111,6 +113,23 @@ export async function saveBookmark(id: string): Promise<void> {
     headers: headers(),
   });
   if (!res.ok) throw new Error(await errorMessage(res));
+}
+
+export async function getPipeline(): Promise<PipelineEntry[]> {
+  return json(await fetch(`${BASE}/pipeline`, { headers: headers() }));
+}
+
+export async function updatePipeline(
+  id: string,
+  patch: { stage?: PipelineStage; note?: string }
+): Promise<PipelineEntry> {
+  return json(
+    await fetch(`${BASE}/pipeline/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...headers() },
+      body: JSON.stringify(patch),
+    })
+  );
 }
 
 export async function removeBookmark(id: string): Promise<void> {
