@@ -123,11 +123,12 @@ def get_contact(
             _maybe_reverify(db, cached)
             return _to_schema(cached, opp)
 
-    # The published point-of-contact rides on the SAM notice, not on our cached
-    # row, so re-fetch it. A SAM outage is not fatal here — fall through to
-    # inference from what we already know.
-    point_of_contact: list = []
-    if opp.kind != "expiring_award" and samgov.is_configured():
+    # The published point-of-contact is stored on the row (bulk import, or any
+    # live fetch that carried it). Only a row that never captured it re-fetches
+    # from SAM. A SAM outage is not fatal here — fall through to inference from
+    # what we already know.
+    point_of_contact: list = opp.point_of_contact or []
+    if opp.point_of_contact is None and opp.kind != "expiring_award" and samgov.is_configured():
         try:
             fetched = samgov.get_opportunity(opportunity_id)
             if fetched:

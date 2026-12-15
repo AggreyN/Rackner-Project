@@ -23,7 +23,7 @@ import datetime
 import logging
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -36,7 +36,7 @@ from app.models import LifecycleProfile as LifecycleProfileModel
 from app.models import Opportunity, User
 from app.routes.analysis import warm_analysis
 from app.schemas import OpportunitySummary
-from app.services import fit, samgov, usaspending
+from app.services import fit, sam_bulk, samgov, usaspending
 from app.services.http import UpstreamError
 
 log = logging.getLogger(__name__)
@@ -134,6 +134,10 @@ def _assign_row_fields(row: Opportunity, s: dict) -> None:
     # key, and blanking links would orphan an already-built full document.
     if s.get("_resource_links"):
         row.resource_links = s["_resource_links"]
+    if s.get("_posted_date"):
+        row.posted_date = datetime.date.fromisoformat(s["_posted_date"])
+    if s.get("_point_of_contact"):
+        row.point_of_contact = s["_point_of_contact"]
     # A live fetch that returns this row makes it fresh NOW — without this
     # the dashboard replay's freshness-window filter dropped rows a live
     # refresh had just paid for (audit 2026-08-19).
@@ -222,6 +226,43 @@ def _sam_fetch_is_fresh(db: Session, query: str, sam_kinds: list[str] | None) ->
     return _ledger_is_fresh(db, _sam_query_key(query, sam_kinds))
 
 
+def _bulk_import_time(db: Session) -> datetime.datetime | None:
+    """When the last completed SAM bulk import started, if it is still fresh.
+
+    Not None = the imported extract IS the SAM catalog: search serves it and
+    never calls SAM. A stalled import job ages out and live search resumes.
+    """
+    row = db.scalar(select(SearchFetch).where(SearchFetch.query_key == sam_bulk.LEDGER_KEY))
+    if row is None or row.fetched_at is None:
+        return None
+    started = row.fetched_at
+    if started.tzinfo is None:  # SQLite round-trips naive datetimes
+        started = started.replace(tzinfo=datetime.timezone.utc)
+    age = datetime.datetime.now(datetime.timezone.utc) - started
+    return started if age.total_seconds() < config.SAM_BULK_MAX_AGE_HOURS * 3600 else None
+
+
+def _fill_resource_links(db: Session, row: Opportunity) -> None:
+    """The bulk extract carries no attachment links, so spend ONE SAM call the
+    first time a notice is opened — the only quota a bulk-fed notice needs.
+    None = never asked; [] = asked, SAM lists none. A failed call (quota
+    spent) leaves None so a later view retries."""
+    if (
+        row.resource_links is not None
+        or row.owner_id is not None
+        or row.kind == "expiring_award"
+        or not samgov.is_configured()
+    ):
+        return
+    try:
+        fetched = samgov.get_opportunity(row.id)
+    except UpstreamError as exc:
+        log.info("attachment links for %s unavailable (%s); retry on a later view", row.id, exc.detail)
+        return
+    row.resource_links = (fetched or {}).get("_resource_links") or []
+    db.commit()
+
+
 def _usaspending_key(from_m: int, to_m: int) -> str:
     import hashlib
 
@@ -303,9 +344,14 @@ def _cached_sam_rows(
     kinds: list[str],
     limit: int,
     apply_runway_floor: bool = True,
+    seen_since: datetime.datetime | None = None,
 ) -> list[dict]:
-    """Serve SAM rows from the cache: the freshness-window replay AND the
-    SAM-down fallback.
+    """Serve SAM rows from the cache: the bulk-extract search, the
+    freshness-window replay AND the SAM-down fallback.
+
+    `seen_since` (bulk mode) keeps only rows the latest import touched, so
+    notices SAM has archived drop out. Query matches rank title hits above
+    description hits; the empty-query feed is newest-posted first.
 
     Matching is per-WORD (any token hits title/description/solicitation
     number, wildcards escaped) — SAM's own full-text search is looser than a
@@ -332,28 +378,37 @@ def _cached_sam_rows(
         Opportunity.kind.in_(wanted),
         (Opportunity.close_date.is_(None)) | (Opportunity.close_date >= cutoff),
     )
+    if seen_since is not None:
+        stmt = stmt.where(Opportunity.fetched_at >= seen_since)
     if query:
         words = [w for w in query.split() if len(w) >= 3] or [query.strip()]
         clauses = []
+        rank = None
         for word in words:
             needle = "%" + word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-            clauses.append(
-                Opportunity.title.ilike(needle, escape="\\")
-                | Opportunity.description.ilike(needle, escape="\\")
-                | Opportunity.solicitation_number.ilike(needle, escape="\\")
-            )
+            in_title = Opportunity.title.ilike(needle, escape="\\")
+            elsewhere = Opportunity.description.ilike(
+                needle, escape="\\"
+            ) | Opportunity.solicitation_number.ilike(needle, escape="\\")
+            clauses.append(in_title | elsewhere)
+            hit = case((in_title, 2), (elsewhere, 1), else_=0)
+            rank = hit if rank is None else rank + hit
         combined = clauses[0]
         for clause in clauses[1:]:
             combined = combined | clause
-        stmt = stmt.where(combined)
+        # shortcut: ILIKE scans every row (~77k in bulk mode, fine for one
+        # team); move to Postgres full-text search if search gets slow.
+        stmt = stmt.where(combined).order_by(rank.desc(), Opportunity.fetched_at.desc())
     else:
-        window_start = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
-            hours=config.SAM_SEARCH_TTL_HOURS
+        if seen_since is None:
+            window_start = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(
+                hours=config.SAM_SEARCH_TTL_HOURS
+            )
+            stmt = stmt.where(Opportunity.fetched_at >= window_start)
+        stmt = stmt.order_by(
+            Opportunity.posted_date.desc().nulls_last(), Opportunity.fetched_at.desc()
         )
-        stmt = stmt.where(Opportunity.fetched_at >= window_start)
-    rows = db.scalars(
-        stmt.order_by(Opportunity.fetched_at.desc()).limit(limit)
-    ).all()
+    rows = db.scalars(stmt.limit(limit)).all()
     out = [_to_summary(row) for row in rows]
     for summary in out:
         summary["_replayed"] = True  # already cached; _cache must not re-stamp
@@ -386,7 +441,17 @@ def _collect(
     if wants_live:
         sam_kinds = [k for k in kinds if k in SAM_KINDS] or None
         replayed = False
-        if _sam_fetch_is_fresh(db, query, sam_kinds):
+        bulk_since = _bulk_import_time(db)
+        if bulk_since is not None:
+            # The daily extract is the whole SAM catalog: zero quota, and
+            # matches on description text, not just titles.
+            results.extend(
+                _cached_sam_rows(
+                    db, query=query, kinds=kinds, limit=limit, seen_since=bulk_since
+                )
+            )
+            replayed = True
+        elif _sam_fetch_is_fresh(db, query, sam_kinds):
             # This query was asked live within the freshness window — the
             # cached rows ARE the answer. Zero SAM quota spent. If the replay
             # matcher finds nothing for a non-empty query (its ilike semantics
@@ -654,12 +719,16 @@ def get_opportunity(
     row = db.get(Opportunity, opportunity_id)
     if row is not None:
         ensure_visible(row, user)
+    bulk_mode = _bulk_import_time(db) is not None
     if row is not None and (
         row.description
         or row.kind == "expiring_award"
         or row.owner_id is not None
         or _row_recently_fetched(row)
+        or bulk_mode  # the extract already carried the description
     ):
+        if bulk_mode:
+            _fill_resource_links(db, row)
         summary = _to_summary(row)
         _apply_fit(db, user, [summary], _lifecycle(db, user))
         _maybe_prewarm(

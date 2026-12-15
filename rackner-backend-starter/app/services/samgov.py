@@ -132,6 +132,7 @@ def to_summary(record: dict, *, today: datetime.date | None = None) -> dict:
     """
     agency, office = _agency_and_office(record)
     close = _parse_date(record.get("responseDeadLine"))
+    posted = _parse_date(record.get("postedDate"))
     return {
         "id": record.get("noticeId") or "",
         "title": (record.get("title") or "").strip(),
@@ -152,6 +153,7 @@ def to_summary(record: dict, *, today: datetime.date | None = None) -> dict:
         "current_award_value": None,
         # Not part of SCHEMA_v2; carried internally for caching + contacts.
         "_source_url": record.get("uiLink") or "",
+        "_posted_date": posted.isoformat() if posted else None,
         "_description_url": record.get("description") or "",
         "_point_of_contact": record.get("pointOfContact") or [],
         # The full solicitation package (SOW, instructions, clauses) lives

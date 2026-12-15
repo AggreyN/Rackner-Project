@@ -121,6 +121,12 @@ class Opportunity(Base):
     # package lives behind these, not in the description. Captured at search
     # time so fetching them later costs no extra notice lookup.
     resource_links: Mapped[list | None] = mapped_column(JSON)
+    # SAM posting date — orders the dashboard newest-first once search reads
+    # the bulk extract instead of SAM's own (date-sorted) search.
+    posted_date: Mapped[date | None] = mapped_column(Date, index=True)
+    # SAM's published contacts ([{type, fullName, email, ...}]). Null = never
+    # captured (contacts falls back to a live lookup); [] = SAM lists none.
+    point_of_contact: Mapped[list | None] = mapped_column(JSON)
     # When a DETAIL view last attempted the SAM description fetch (distinct
     # from fetched_at, which any search bumps). Guards against re-spending
     # SAM calls on genuinely-empty descriptions without blocking the crucial
@@ -150,8 +156,10 @@ class Opportunity(Base):
 
 
 class Bookmark(Base):
-    """A user's saved opportunity (the saved drawer). Bare pairs — the
-    frontend resolves ids through the cached GET /opportunities/{id}."""
+    """A user's saved opportunity — which is also their pipeline entry: the
+    star adds it at stage "watching", the pipeline moves it toward a bid
+    decision. The frontend resolves ids through the cached GET
+    /opportunities/{id}."""
 
     __tablename__ = "bookmarks"
     __table_args__ = (
@@ -165,8 +173,14 @@ class Bookmark(Base):
     opportunity_id: Mapped[str] = mapped_column(
         String(255), ForeignKey("opportunities.id", ondelete="CASCADE"), index=True
     )
+    # watching | qualifying | pursuing | submitted | won | lost | no_bid
+    stage: Mapped[str] = mapped_column(String(20), default="watching", server_default="watching")
+    note: Mapped[str] = mapped_column(Text, default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow
+    )
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, onupdate=_utcnow
     )
 
 

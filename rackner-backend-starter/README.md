@@ -54,6 +54,23 @@ alembic upgrade head                                   # creates all 5 tables
 uvicorn app.main:app --reload                          # http://localhost:8000/docs
 ```
 
+## SAM.gov data: daily bulk import
+
+Our SAM API key allows 10 calls/day. Search doesn't use it: a daily job loads
+SAM.gov's free public extract (~57k active notices, ~210 MB, no key) into the
+`opportunities` table, and search, detail and contacts read from there.
+
+```bash
+python -m app.services.sam_bulk              # download + import (~20s)
+python -m app.services.sam_bulk extract.csv  # import a file you already have
+```
+
+Schedule it once a day (SAM regenerates the file overnight), e.g. an
+EventBridge rule that runs the API's ECS task with this command. While the last
+import is under `SAM_BULK_MAX_AGE_HOURS` (36h) old, search never calls SAM; if
+the job stops, search falls back to the live API by itself. The API key is then
+only spent on attachment links: one call the first time a notice is opened.
+
 ## Verify the auth flow
 
 ```bash

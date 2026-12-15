@@ -1,8 +1,11 @@
-"""Bookmarks — the saved drawer.
+"""Bookmarks — the saved drawer, which is also the capture pipeline.
 
     GET    /profile/bookmarks        -> ["notice-id", ...]   (newest first)
     PUT    /profile/bookmarks/{id}   -> 204  (idempotent save)
     DELETE /profile/bookmarks/{id}   -> 204  (idempotent unsave)
+    GET    /pipeline                 -> [PipelineEntry]      (newest first)
+    PATCH  /pipeline/{id}            {stage?, note?} -> PipelineEntry
+                                     (saves the opportunity if it wasn't)
 
 Bare opportunity ids by design (the production-handoff contract): the
 frontend resolves each through GET /opportunities/{id}, which is cached.
@@ -17,8 +20,48 @@ from sqlalchemy.orm import Session
 
 from app.deps import current_user, ensure_visible, get_db
 from app.models import Bookmark, Opportunity, User
+from app.schemas import PipelineEntry, PipelineUpdate
 
 router = APIRouter(tags=["bookmarks"])
+
+
+def _entry(b: Bookmark) -> PipelineEntry:
+    return PipelineEntry(
+        opportunity_id=b.opportunity_id, stage=b.stage, note=b.note or "", updated_at=b.updated_at
+    )
+
+
+@router.get("/pipeline", response_model=list[PipelineEntry])
+def list_pipeline(
+    db: Session = Depends(get_db), user: User = Depends(current_user)
+) -> list[PipelineEntry]:
+    rows = db.scalars(
+        select(Bookmark)
+        .where(Bookmark.user_id == user.id)
+        .order_by(Bookmark.created_at.desc())
+    )
+    return [_entry(b) for b in rows]
+
+
+@router.patch("/pipeline/{opportunity_id}", response_model=PipelineEntry)
+def update_pipeline(
+    opportunity_id: str,
+    body: PipelineUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> PipelineEntry:
+    save_bookmark(opportunity_id, db=db, user=user)  # tracking implies saved
+    row = db.scalar(
+        select(Bookmark).where(
+            Bookmark.user_id == user.id, Bookmark.opportunity_id == opportunity_id
+        )
+    )
+    if body.stage is not None:
+        row.stage = body.stage
+    if body.note is not None:
+        row.note = body.note
+    db.commit()
+    return _entry(row)
 
 
 @router.get("/profile/bookmarks", response_model=list[str])

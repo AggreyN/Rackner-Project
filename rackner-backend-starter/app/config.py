@@ -92,6 +92,11 @@ FIT_PRESCREEN_MIN_ROWS = int(os.getenv("FIT_PRESCREEN_MIN_ROWS", "2"))
 # half a day balances freshness against a 10-call/day key. 0 disables caching.
 SAM_SEARCH_TTL_HOURS = float(os.getenv("SAM_SEARCH_TTL_HOURS", "12"))
 
+# While the last SAM bulk import (services/sam_bulk, run daily) is younger
+# than this, search reads the imported extract and never calls SAM. 36h = one
+# missed nightly run is tolerated; after that search falls back to live calls.
+SAM_BULK_MAX_AGE_HOURS = float(os.getenv("SAM_BULK_MAX_AGE_HOURS", "36"))
+
 # Bedrock extraction runs one model call PER SECTION. A 638-page document
 # sections into ~550 — one stray click must not buy 550 model calls. Sections
 # beyond the cap are skipped WITH A LOG LINE (no silent truncation); raise the

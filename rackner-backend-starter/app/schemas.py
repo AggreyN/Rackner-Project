@@ -216,6 +216,25 @@ class ChatAnswer(BaseModel):
     citations: list[ChatCitation] = Field(default_factory=list)
 
 
+PipelineStage = Literal[
+    "watching", "qualifying", "pursuing", "submitted", "won", "lost", "no_bid"
+]
+
+
+class PipelineEntry(BaseModel):
+    """One tracked opportunity (a bookmark with a capture stage)."""
+
+    opportunity_id: str
+    stage: PipelineStage
+    note: str = ""
+    updated_at: Optional[datetime.datetime] = None
+
+
+class PipelineUpdate(BaseModel):
+    stage: Optional[PipelineStage] = None
+    note: Optional[str] = Field(default=None, max_length=4000)
+
+
 class ChatTurn(BaseModel):
     """One prior turn, as the frontend's ChatMessage minus citations —
     citations are display state, not conversational context."""
