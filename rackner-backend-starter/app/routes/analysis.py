@@ -40,7 +40,7 @@ from app.models import Analysis as AnalysisModel
 from app.models import LifecycleProfile as LifecycleProfileModel
 from app.models import Opportunity, User
 from app.models import SourceDocument as SourceDocumentModel
-from app.routes.documents import get_or_build_document
+from app.routes.documents import get_or_build_document, lock_document
 from app.schemas import Analysis, Obligation
 
 log = logging.getLogger(__name__)
@@ -238,6 +238,7 @@ def _generate_and_store(db: Session, opp: Opportunity, user: User) -> AnalysisMo
         # only if the CURRENT build (fresh transaction) is still the one we
         # generated against.
         db.commit()  # end our read transaction so the re-check sees current state
+        lock_document(db, opp)  # no rebuild or upload between check and insert
         current = db.scalar(
             select(SourceDocumentModel).where(
                 SourceDocumentModel.opportunity_id == opp.id

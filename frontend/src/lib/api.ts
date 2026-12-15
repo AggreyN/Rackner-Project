@@ -18,6 +18,8 @@
 //   GET  /opportunities/{id}                  → OpportunitySummary
 //   GET  /opportunities/{id}/analysis         → Analysis               (gov-safe LLM, cited)
 //   GET  /opportunities/{id}/document         → SourceDocument         (parsed text w/ sections)
+//   POST /opportunities/{id}/documents (multipart: files[]) → SourceDocument
+//   DELETE /opportunities/{id}/documents/{upload_id}        → SourceDocument
 //   GET  /opportunities/{id}/spend            → SpendSummary           (USAspending.gov)
 //   GET  /opportunities/{id}/contact          → ContactResult          (email discovery + verifier)
 //   POST /opportunities/{id}/chat             {question} → ChatAnswer
@@ -267,6 +269,34 @@ export async function getSourceDocument(id: string): Promise<SourceDocument> {
   if (USE_MOCK) return mock.getSourceDocument(id);
   return json(
     await fetch(`${BASE}/opportunities/${encodeURIComponent(id)}/document`, { headers: headers() })
+  );
+}
+
+/** Add hand-downloaded PDFs to a notice. All or nothing: one rejected file
+ *  means none are saved. */
+export async function uploadDocuments(id: string, files: File[]): Promise<SourceDocument> {
+  if (USE_MOCK) return mock.uploadDocuments(id, files);
+  const form = new FormData();
+  for (const file of files) form.append("files", file);
+  return json(
+    await fetch(`${BASE}/opportunities/${encodeURIComponent(id)}/documents`, {
+      method: "POST",
+      headers: headers(),
+      body: form,
+    })
+  );
+}
+
+export async function deleteUploadedDocument(
+  id: string,
+  uploadId: number
+): Promise<SourceDocument> {
+  if (USE_MOCK) return mock.deleteUploadedDocument(id, uploadId);
+  return json(
+    await fetch(`${BASE}/opportunities/${encodeURIComponent(id)}/documents/${uploadId}`, {
+      method: "DELETE",
+      headers: headers(),
+    })
   );
 }
 

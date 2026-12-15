@@ -176,13 +176,21 @@ def _to_summary(row: Opportunity, today: datetime.date | None = None) -> dict:
             usaspending.vehicle_piid(row.id) if row.kind == "expiring_award" else None
         ),
         "vehicle_name": None,
+        "source_url": row.source_url or None,
     }
 
 
 def _clean(summaries: list[dict]) -> list[OpportunitySummary]:
-    """Drop the internal underscore keys before they reach the wire."""
+    """Drop the internal underscore keys before they reach the wire. Freshly
+    fetched rows carry their URL only as `_source_url`; cached ones already
+    have `source_url`."""
     return [
-        OpportunitySummary(**{k: v for k, v in s.items() if not k.startswith("_")})
+        OpportunitySummary(
+            **{
+                "source_url": s.get("_source_url") or None,
+                **{k: v for k, v in s.items() if not k.startswith("_")},
+            }
+        )
         for s in summaries
     ]
 

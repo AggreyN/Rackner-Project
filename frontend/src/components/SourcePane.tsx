@@ -19,7 +19,7 @@
 //     opening any single section costs a bounded amount of layout. The cited
 //     section always renders in full — the highlight must never be clipped.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { SourceDocument } from "@/lib/types";
 import type { CiteTarget } from "./ObligationsPanel";
 import Icon from "./Icon";
@@ -34,6 +34,10 @@ interface Props {
   doc: SourceDocument | null;
   /** True when no solicitation exists yet (expiring award / recompete). */
   unavailable?: boolean;
+  /** True when a notice's document could not be loaded. */
+  missing?: boolean;
+  /** Upload controls for phones, where this pane hides the analysis column. */
+  uploads?: ReactNode;
   cite: CiteTarget | null;
   collapsed: boolean;
   onToggle: () => void;
@@ -46,7 +50,15 @@ function normalizeRef(section: string): string {
   return section.replace(/^§/, "").trim();
 }
 
-export default function SourcePane({ doc, unavailable, cite, collapsed, onToggle }: Props) {
+export default function SourcePane({
+  doc,
+  unavailable,
+  missing,
+  uploads,
+  cite,
+  collapsed,
+  onToggle,
+}: Props) {
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const sections = doc?.sections ?? [];
@@ -63,6 +75,9 @@ export default function SourcePane({ doc, unavailable, cite, collapsed, onToggle
   const pendingAttachments = Math.max(0, expected - accounted);
   const unreadableAttachments =
     pendingAttachments === 0 ? Math.max(0, expected - ingested) : 0;
+  // An upload may replace any of these, and we can't tell which, so with
+  // uploads present the counts give way to wording that stays true.
+  const hasUploads = (doc?.uploads?.length ?? 0) > 0;
 
   // Which sections are open (large docs only) and which long bodies are
   // showing their full text.
@@ -117,7 +132,7 @@ export default function SourcePane({ doc, unavailable, cite, collapsed, onToggle
     );
   }
 
-  const allOpen = sections.length > 0 && openRefs.size >= sections.length;
+  const allOpen = sections.length > 0 && sections.every((s) => openRefs.has(s.ref));
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col bg-white lg:border-l lg:border-[#d7dee6]">
@@ -153,6 +168,7 @@ export default function SourcePane({ doc, unavailable, cite, collapsed, onToggle
       </div>
 
       <div className="flex-1 overflow-y-auto px-5 py-4 text-[12.5px] leading-relaxed text-[#333]">
+        {uploads && <div className="lg:hidden">{uploads}</div>}
         {unavailable ? (
           <div data-testid="source-unavailable" className="text-[#51606f]">
             <p className="font-semibold text-[#16324f]">No solicitation posted yet</p>
@@ -165,11 +181,22 @@ export default function SourcePane({ doc, unavailable, cite, collapsed, onToggle
               contact on the left to start capture now.
             </p>
           </div>
+        ) : missing ? (
+          <p className="text-[#51606f]">No document is available for this notice yet.</p>
         ) : !doc ? (
           <p className="text-[#51606f]">Loading the source document…</p>
         ) : (
           <>
-            {pendingAttachments > 0 && (
+            {hasUploads && (pendingAttachments > 0 || unreadableAttachments > 0) && (
+              <div
+                data-testid="attachments-with-uploads"
+                className="mb-4 rounded-md border border-[#d7dee6] bg-[#f5f7f9] px-3.5 py-2.5 text-xs leading-relaxed text-[#51606f]"
+              >
+                Some SAM.gov attachments were not loaded automatically. Uploaded files are included
+                here. Citations cover only what&apos;s shown.
+              </div>
+            )}
+            {!hasUploads && pendingAttachments > 0 && (
               <div
                 data-testid="attachments-pending"
                 className="mb-4 rounded-md border border-[#e6dcbd] bg-[#fdf9ee] px-3.5 py-2.5 text-xs leading-relaxed text-[#6b5a1c]"
@@ -181,7 +208,7 @@ export default function SourcePane({ doc, unavailable, cite, collapsed, onToggle
                 later visit. Citations and page numbers cover only what&apos;s shown here.
               </div>
             )}
-            {unreadableAttachments > 0 && (
+            {!hasUploads && unreadableAttachments > 0 && (
               <div
                 data-testid="attachments-unreadable"
                 className="mb-4 rounded-md border border-[#d7dee6] bg-[#f5f7f9] px-3.5 py-2.5 text-xs leading-relaxed text-[#51606f]"
@@ -190,6 +217,9 @@ export default function SourcePane({ doc, unavailable, cite, collapsed, onToggle
                 {expected === 1 ? "" : "s"} on this notice had no readable text (scanned image
                 or dead link) and cannot be shown or cited.
               </div>
+            )}
+            {sections.length === 0 && (
+              <p className="text-[#51606f]">No document text is available for this notice yet.</p>
             )}
             {isLarge && (
               <nav

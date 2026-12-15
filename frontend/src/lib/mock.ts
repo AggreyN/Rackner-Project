@@ -20,6 +20,7 @@ import type {
   SearchFilters,
   SourceDocument,
   SpendSummary,
+  UploadedDocument,
 } from "./types";
 
 const LATENCY_MS = 350; // simulate network + LLM
@@ -93,13 +94,33 @@ export async function uploadLifecyclePlan(file: File): Promise<LifecycleProfile>
 
 // ---------- opportunities ----------
 
-/** Months from today until an ISO date. The real backend computes this
- *  server-side from USAspending's period_of_performance_current_end_date so
- *  the window filter can run against the whole dataset, not a page of it. */
-function monthsUntil(iso: string): number {
-  const then = new Date(`${iso}T00:00:00`).getTime();
-  const now = Date.now();
-  return Math.round((then - now) / (1000 * 60 * 60 * 24 * 30.44));
+// Mock dates are offsets from today, so deadlines never lapse and recompetes
+// never drift across the capture window.
+function daysFromNow(days: number): Date {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d;
+}
+
+/** The deadline as an ISO date plus the count the backend derives from it. */
+function closesIn(days: number) {
+  return { close_date: daysFromNow(days).toLocaleDateString("en-CA"), days_to_close: days };
+}
+
+function expiresIn(months: number) {
+  return {
+    expiry_date: daysFromNow(Math.round(months * 30.44)).toLocaleDateString("en-CA"),
+    months_to_expiry: months,
+  };
+}
+
+/** "30 August 2026": how the mock documents write the same deadline. */
+function longDate(days: number): string {
+  return daysFromNow(days).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
 }
 
 /** Standalone award: not a task order under a contract vehicle. */
@@ -117,6 +138,7 @@ const OPPORTUNITIES: OpportunitySummary[] = [
   {
     ...NO_EXPIRY,
     id: "navy-pcte-0118",
+    source_url: "https://sam.gov/opp/navy-pcte-0118/view",
     title: "Navy PCTE Cyber Training Environment Support",
     agency: "Dept. of the Navy",
     office: "NAVWAR",
@@ -126,8 +148,7 @@ const OPPORTUNITIES: OpportunitySummary[] = [
     kind: "solicitation",
     description:
       "Full solicitation package (106 sections) — PCTE range operations, content development, and exercise support. Mirrors production-scale documents.",
-    close_date: "2026-08-28",
-    days_to_close: 28,
+    ...closesIn(28),
     est_value: "$10–15M / 5yr",
     incumbent: "RangeWorks Federal",
     fit_score: 74,
@@ -136,6 +157,7 @@ const OPPORTUNITIES: OpportunitySummary[] = [
   {
     ...NO_EXPIRY,
     id: "disa-soc-0042",
+    source_url: "https://sam.gov/opp/disa-soc-0042/view",
     title: "Managed Cybersecurity & SOC Support Services",
     agency: "Dept. of Defense",
     office: "DISA",
@@ -145,8 +167,7 @@ const OPPORTUNITIES: OpportunitySummary[] = [
     kind: "solicitation",
     description:
       "Recompete for 24/7 SOC monitoring, incident response, and RMF support. HUBZone set-aside.",
-    close_date: "2026-08-30",
-    days_to_close: 21,
+    ...closesIn(21),
     est_value: "$8–12M / 5yr",
     incumbent: "SmallCyber LLC",
     fit_score: 82,
@@ -155,6 +176,7 @@ const OPPORTUNITIES: OpportunitySummary[] = [
   {
     ...NO_EXPIRY,
     id: "af-devsecops-0107",
+    source_url: null,
     title: "Cloud Migration & DevSecOps Engineering",
     agency: "Dept. of the Air Force",
     office: "Platform One",
@@ -163,8 +185,7 @@ const OPPORTUNITIES: OpportunitySummary[] = [
     set_aside: null,
     kind: "solicitation",
     description: "DevSecOps pipeline modernization on a GovCloud environment. Full & open.",
-    close_date: "2026-08-21",
-    days_to_close: 12,
+    ...closesIn(12),
     est_value: "$4–6M",
     incumbent: null,
     fit_score: 64,
@@ -173,6 +194,7 @@ const OPPORTUNITIES: OpportunitySummary[] = [
   {
     ...NO_EXPIRY,
     id: "darpa-zt-baa-21",
+    source_url: "https://sam.gov/opp/darpa-zt-baa-21/view",
     title: "Zero-Trust Architecture Advisory (BAA)",
     agency: "DARPA",
     office: "Broad Agency Announcement",
@@ -181,8 +203,7 @@ const OPPORTUNITIES: OpportunitySummary[] = [
     set_aside: null,
     kind: "baa",
     description: "Research BAA with three Areas of Interest — one closes in 9 days.",
-    close_date: "2026-08-18",
-    days_to_close: 9,
+    ...closesIn(9),
     est_value: "$2M / AOI",
     incumbent: null,
     fit_score: 75,
@@ -191,6 +212,7 @@ const OPPORTUNITIES: OpportunitySummary[] = [
   {
     ...NO_EXPIRY,
     id: "va-helpdesk-2201",
+    source_url: null,
     title: "Enterprise IT Help Desk Consolidation",
     agency: "Dept. of Veterans Affairs",
     office: null,
@@ -200,8 +222,7 @@ const OPPORTUNITIES: OpportunitySummary[] = [
     kind: "solicitation",
     description:
       "Tier 1–3 help desk consolidation. Large-business full & open — outside our sweet spot.",
-    close_date: "2026-09-18",
-    days_to_close: 40,
+    ...closesIn(40),
     est_value: "$30M+",
     incumbent: "BigIntegrator Inc.",
     fit_score: 38,
@@ -216,6 +237,7 @@ const OPPORTUNITIES: OpportunitySummary[] = [
     vehicle_piid: "47QTCB22D0001",
     vehicle_name: "Alliant 2",
     id: "army-soc-w15p7t",
+    source_url: null,
     title: "Army Enterprise SOC Operations (expiring)",
     agency: "Dept. of the Army",
     office: "PEO EIS",
@@ -224,20 +246,20 @@ const OPPORTUNITIES: OpportunitySummary[] = [
     set_aside: null,
     kind: "expiring_award",
     description:
-      "Current SOC operations award ends in FY27. Direct match to our SOC capability — recompete likely.",
+      "Current SOC operations award is ending. Direct match to our SOC capability — recompete likely.",
     close_date: null,
     days_to_close: null,
     est_value: "$14M (current award)",
     incumbent: "Vantage Defense Systems",
     fit_score: 79,
     fit_source: "estimate",
-    expiry_date: "2027-09-30",
-    months_to_expiry: monthsUntil("2027-09-30"),
+    ...expiresIn(14),
     current_award_value: 14_200_000,
   },
   {
     ...NO_VEHICLE,
     id: "navy-cloud-n6600",
+    source_url: null,
     title: "Navy Cloud Hosting & Migration Support (expiring)",
     agency: "Dept. of the Navy",
     office: "NAVWAR",
@@ -246,21 +268,21 @@ const OPPORTUNITIES: OpportunitySummary[] = [
     set_aside: "Small Business",
     kind: "expiring_award",
     description:
-      "GovCloud hosting and migration support ending FY27. Small-business set-aside on the current award.",
+      "GovCloud hosting and migration support award. Small-business set-aside on the current award.",
     close_date: null,
     days_to_close: null,
     est_value: "$9M (current award)",
     incumbent: "Tidewater Cloud Partners",
     fit_score: 71,
     fit_source: "estimate",
-    expiry_date: "2027-11-30",
-    months_to_expiry: monthsUntil("2027-11-30"),
+    ...expiresIn(16),
     current_award_value: 8_900_000,
   },
   {
     vehicle_piid: "HC102821D0004",
     vehicle_name: null,
     id: "disa-netops-hc1084",
+    source_url: null,
     title: "DISA Network Operations Support (expiring)",
     agency: "Dept. of Defense",
     office: "DISA",
@@ -269,20 +291,20 @@ const OPPORTUNITIES: OpportunitySummary[] = [
     set_aside: null,
     kind: "expiring_award",
     description:
-      "Network operations and monitoring award ending FY27. Same customer as our SOC pursuit — warm relationship.",
+      "Network operations and monitoring award. Same customer as our SOC pursuit — warm relationship.",
     close_date: null,
     days_to_close: null,
     est_value: "$6M (current award)",
     incumbent: "Northgate Technical",
     fit_score: 68,
     fit_source: "estimate",
-    expiry_date: "2027-08-31",
-    months_to_expiry: monthsUntil("2027-08-31"),
+    ...expiresIn(13),
     current_award_value: 6_400_000,
   },
   {
     ...NO_VEHICLE,
     id: "gsa-helpdesk-47qtca",
+    source_url: null,
     title: "GSA Enterprise Service Desk (expiring)",
     agency: "General Services Administration",
     office: "FAS",
@@ -291,20 +313,20 @@ const OPPORTUNITIES: OpportunitySummary[] = [
     set_aside: null,
     kind: "expiring_award",
     description:
-      "Service desk award ending FY27. Large-business scope, low capability overlap — tracked, not targeted.",
+      "Service desk award. Large-business scope, low capability overlap — tracked, not targeted.",
     close_date: null,
     days_to_close: null,
     est_value: "$22M (current award)",
     incumbent: "BigIntegrator Inc.",
     fit_score: 34,
     fit_source: "estimate",
-    expiry_date: "2027-10-31",
-    months_to_expiry: monthsUntil("2027-10-31"),
+    ...expiresIn(15),
     current_award_value: 21_800_000,
   },
   {
     ...NO_VEHICLE,
     id: "dhs-zerotrust-70rsat",
+    source_url: null,
     title: "DHS Zero-Trust Implementation (expiring)",
     agency: "Dept. of Homeland Security",
     office: "CISA",
@@ -313,20 +335,20 @@ const OPPORTUNITIES: OpportunitySummary[] = [
     set_aside: null,
     kind: "expiring_award",
     description:
-      "Zero-trust rollout ending FY28. Strong capability match but still too early to shape.",
+      "Zero-trust rollout. Strong capability match but still too early to shape.",
     close_date: null,
     days_to_close: null,
     est_value: "$11M (current award)",
     incumbent: "Beacon Federal",
     fit_score: 77,
     fit_source: "estimate",
-    expiry_date: "2028-05-31",
-    months_to_expiry: monthsUntil("2028-05-31"),
+    ...expiresIn(22),
     current_award_value: 11_300_000,
   },
   {
     ...NO_VEHICLE,
     id: "af-cyberrange-fa8773",
+    source_url: null,
     title: "Air Force Cyber Range Sustainment (expiring)",
     agency: "Dept. of the Air Force",
     office: "AFLCMC",
@@ -335,15 +357,14 @@ const OPPORTUNITIES: OpportunitySummary[] = [
     set_aside: null,
     kind: "expiring_award",
     description:
-      "Cyber range sustainment ending FY27. Good fit, but the shaping window has effectively closed.",
+      "Cyber range sustainment. Good fit, but the shaping window has effectively closed.",
     close_date: null,
     days_to_close: null,
     est_value: "$5M (current award)",
     incumbent: "Redhorse Cyber",
     fit_score: 72,
     fit_source: "estimate",
-    expiry_date: "2027-03-31",
-    months_to_expiry: monthsUntil("2027-03-31"),
+    ...expiresIn(8),
     current_award_value: 4_700_000,
   },
 ];
@@ -505,7 +526,7 @@ const ANALYSES: Record<string, Analysis> = {
         time_bucket: "immediate",
         deadline_label: "Immediate · 21 days",
         verbatim_quote:
-          "Offers are due no later than 2:00 PM ET on 30 August 2026 through the SAM.gov submission portal.",
+          `Offers are due no later than 2:00 PM ET on ${longDate(21)} through the SAM.gov submission portal.`,
         citation: { section: "§L.2", page: 14 },
         verified: true,
       },
@@ -623,7 +644,7 @@ const ANALYSES: Record<string, Analysis> = {
         time_bucket: "immediate",
         deadline_label: "Immediate · 12 days",
         verbatim_quote:
-          "Proposals shall be submitted electronically no later than 5:00 PM CT on 21 August 2026.",
+          `Proposals shall be submitted electronically no later than 5:00 PM CT on ${longDate(12)}.`,
         citation: { section: "§L.1", page: 8 },
         verified: true,
       },
@@ -729,7 +750,7 @@ const ANALYSES: Record<string, Analysis> = {
         obligation_type: "submission",
         time_bucket: "immediate",
         deadline_label: "Immediate · 9 days",
-        verbatim_quote: "Abstracts for Area of Interest 2 are due no later than 18 August 2026.",
+        verbatim_quote: `Abstracts for Area of Interest 2 are due no later than ${longDate(9)}.`,
         citation: { section: "AOI-2", page: 3 },
         verified: true,
       },
@@ -824,7 +845,7 @@ const ANALYSES: Record<string, Analysis> = {
         obligation_type: "submission",
         time_bucket: "30_days",
         deadline_label: "40 days",
-        verbatim_quote: "Proposals are due no later than 4:00 PM ET on 18 September 2026.",
+        verbatim_quote: `Proposals are due no later than 4:00 PM ET on ${longDate(40)}.`,
         citation: { section: "§L.3", page: 22 },
         verified: true,
       },
@@ -900,9 +921,9 @@ function recompeteAnalysis(opp: OpportunitySummary): Analysis {
 
 export async function getAnalysis(id: string): Promise<Analysis> {
   const a = ANALYSES[id];
-  if (a) return delay(a, 1100); // the LLM "reads" the document
+  if (a) return delay(withUploads(a), 1100); // the LLM "reads" the document
   const opp = OPPORTUNITIES.find((o) => o.id === id);
-  if (opp?.kind === "expiring_award") return delay(recompeteAnalysis(opp), 900);
+  if (opp?.kind === "expiring_award") return delay(withUploads(recompeteAnalysis(opp)), 900);
   throw new Error(`404: no analysis for ${id}`);
 }
 
@@ -935,7 +956,7 @@ const DOCUMENTS: Record<string, SourceDocument> = {
         ref: "L.2",
         heading: "SECTION L — INSTRUCTIONS",
         page: 14,
-        text: "L.2 Submission. Offers are due no later than 2:00 PM ET on 30 August 2026 through the SAM.gov submission portal. Late offers will not be considered.",
+        text: `L.2 Submission. Offers are due no later than 2:00 PM ET on ${longDate(21)} through the SAM.gov submission portal. Late offers will not be considered.`,
       },
       {
         ref: "M.4",
@@ -965,13 +986,17 @@ const DOCUMENTS: Record<string, SourceDocument> = {
         ref: "L.1",
         heading: "SECTION L — INSTRUCTIONS",
         page: 8,
-        text: "L.1 Submission. Proposals shall be submitted electronically no later than 5:00 PM CT on 21 August 2026. Volumes exceeding the page limits will not be evaluated.",
+        text: `L.1 Submission. Proposals shall be submitted electronically no later than 5:00 PM CT on ${longDate(12)}. Volumes exceeding the page limits will not be evaluated.`,
       },
     ],
   },
   "darpa-zt-baa-21": {
     opportunity_id: "darpa-zt-baa-21",
     label: "Source BAA · HR001126S0021",
+    // Quota stopped two of three attachments: the case uploads exist for.
+    attachments_ingested: 1,
+    attachments_accounted: 1,
+    attachments_expected: 3,
     sections: [
       {
         ref: "1.1",
@@ -983,7 +1008,7 @@ const DOCUMENTS: Record<string, SourceDocument> = {
         ref: "AOI-2",
         heading: "AREA OF INTEREST 2 — ZERO-TRUST ADVISORY",
         page: 3,
-        text: "AOI-2. Abstracts for Area of Interest 2 are due no later than 18 August 2026. Proposers should describe novel approaches to continuous verification in contested environments.",
+        text: `AOI-2. Abstracts for Area of Interest 2 are due no later than ${longDate(9)}. Proposers should describe novel approaches to continuous verification in contested environments.`,
       },
       {
         ref: "4.2",
@@ -996,6 +1021,10 @@ const DOCUMENTS: Record<string, SourceDocument> = {
   "va-helpdesk-2201": {
     opportunity_id: "va-helpdesk-2201",
     label: "Source solicitation · 36C10B26R2201",
+    // One of two attachments is a scan with no readable text.
+    attachments_ingested: 1,
+    attachments_accounted: 2,
+    attachments_expected: 2,
     sections: [
       {
         ref: "C.1",
@@ -1007,7 +1036,7 @@ const DOCUMENTS: Record<string, SourceDocument> = {
         ref: "L.3",
         heading: "SECTION L — INSTRUCTIONS",
         page: 22,
-        text: "L.3 Submission. Proposals are due no later than 4:00 PM ET on 18 September 2026. Submit via the VA acquisition portal only.",
+        text: `L.3 Submission. Proposals are due no later than 4:00 PM ET on ${longDate(40)}. Submit via the VA acquisition portal only.`,
       },
     ],
   },
@@ -1022,7 +1051,7 @@ const DOCUMENTS: Record<string, SourceDocument> = {
 
 const PCTE_QUOTES = {
   submit:
-    "Offers shall be submitted electronically via the SAM.gov portal no later than 12:00 PM ET on 28 August 2026.",
+    `Offers shall be submitted electronically via the SAM.gov portal no later than 12:00 PM ET on ${longDate(28)}.`,
   range:
     "The Contractor shall operate and maintain the Persistent Cyber Training Environment ranges at 99.5 percent availability measured monthly.",
   cmmc: "Offerors shall hold CMMC Level 2 certification at the time of proposal submission.",
@@ -1119,7 +1148,7 @@ function buildFewHugeDocument(): SourceDocument {
         ref: "L.1",
         heading: "L.1 — INSTRUCTIONS",
         page: 8,
-        text: "L.1 Submission. Proposals shall be submitted electronically no later than 5:00 PM CT on 21 August 2026. " + filler,
+        text: `L.1 Submission. Proposals shall be submitted electronically no later than 5:00 PM CT on ${longDate(12)}. ` + filler,
       },
     ],
   };
@@ -1129,9 +1158,101 @@ DOCUMENTS["navy-pcte-0118"] = buildPcteDocument();
 DOCUMENTS["af-devsecops-0107"] = buildFewHugeDocument();
 
 export async function getSourceDocument(id: string): Promise<SourceDocument> {
-  const d = DOCUMENTS[id];
-  if (!d) throw new Error(`404: no source document for ${id}`);
-  return delay(d, 400);
+  if (!DOCUMENTS[id] && !UPLOADS[id]?.length) {
+    throw new Error(`404: no source document for ${id}`);
+  }
+  return delay(composeDocument(id), 400);
+}
+
+// ---------- documents uploaded to a notice ----------
+//
+// Same limit as importPdf: PDF bytes can't be parsed here, so each file
+// becomes one made-up section, and the analysis cites it verbatim.
+
+interface MockUpload extends UploadedDocument {
+  bytes: string;
+}
+
+const UPLOADS: Record<string, MockUpload[]> = {};
+let uploadCounter = 0;
+
+const UPLOAD_QUOTE =
+  "The Contractor shall deliver a quarterly compliance report within ten business days of quarter end.";
+
+function composeDocument(id: string): SourceDocument {
+  const uploads = UPLOADS[id] ?? [];
+  const base = DOCUMENTS[id] ?? { opportunity_id: id, label: "Uploaded documents", sections: [] };
+  return {
+    ...base,
+    sections: [
+      ...base.sections,
+      ...uploads.map((u) => ({
+        ref: `U${u.id}`,
+        heading: u.filename,
+        page: 1,
+        text: `Uploaded from ${u.filename}. ${UPLOAD_QUOTE}`,
+      })),
+    ],
+    uploads: uploads.map(({ id, filename, uploaded_at, mine }) => ({
+      id,
+      filename,
+      uploaded_at,
+      mine,
+    })),
+  };
+}
+
+function withUploads(a: Analysis): Analysis {
+  return {
+    ...a,
+    obligations: [
+      ...a.obligations,
+      ...(UPLOADS[a.opportunity_id] ?? []).map((u) => ({
+        id: 1000 + u.id,
+        text: `Deliver a quarterly compliance report (${u.filename})`,
+        obligation_type: "reporting",
+        time_bucket: "quarterly" as const,
+        deadline_label: "Quarterly",
+        verbatim_quote: UPLOAD_QUOTE,
+        citation: { section: `§U${u.id}`, page: 1 },
+        verified: true,
+      })),
+    ],
+  };
+}
+
+export async function uploadDocuments(id: string, files: File[]): Promise<SourceDocument> {
+  if (files.length === 0) throw new Error("Choose at least one PDF.");
+  if (files.length > 8) throw new Error("Upload up to 8 PDFs at a time.");
+  // Check every file before saving any: the real endpoint is all or nothing.
+  for (const f of files) {
+    if (!isPdf(f)) throw new Error(`${f.name} is not a PDF. No files were uploaded.`);
+    if (f.size === 0) throw new Error(`${f.name} is empty. No files were uploaded.`);
+    if (f.size > 50 * 1024 * 1024) {
+      throw new Error(`${f.name} is over 50 MB. No files were uploaded.`);
+    }
+  }
+  const contents = await Promise.all(files.map((f) => f.text()));
+  const uploads = (UPLOADS[id] ??= []);
+  files.forEach((f, i) => {
+    if (uploads.some((u) => u.bytes === contents[i])) return; // same file again adds nothing
+    uploads.push({
+      id: ++uploadCounter,
+      filename: f.name,
+      uploaded_at: new Date().toISOString(),
+      mine: true,
+      bytes: contents[i],
+    });
+  });
+  return delay(composeDocument(id), 800);
+}
+
+export async function deleteUploadedDocument(
+  id: string,
+  uploadId: number
+): Promise<SourceDocument> {
+  UPLOADS[id] = (UPLOADS[id] ?? []).filter((u) => u.id !== uploadId);
+  return delay(composeDocument(id));
 }
 
 // ---------- spend history (USAspending.gov) ----------
@@ -1305,13 +1426,13 @@ const CHAT_RULES: Array<{ match: RegExp; opp?: string; answer: ChatAnswer }> = [
     opp: "disa-soc-0042",
     answer: {
       answer:
-        "Offers are due 2:00 PM ET on 30 August 2026 through the SAM.gov submission portal — 21 days out. Late offers will not be considered.",
+        `Offers are due 2:00 PM ET on ${longDate(21)} through the SAM.gov submission portal — 21 days out. Late offers will not be considered.`,
       citations: [
         {
           section: "§L.2",
           page: 14,
           verbatim_quote:
-            "Offers are due no later than 2:00 PM ET on 30 August 2026 through the SAM.gov submission portal.",
+            `Offers are due no later than 2:00 PM ET on ${longDate(21)} through the SAM.gov submission portal.`,
           verified: true,
         },
       ],
@@ -1503,8 +1624,12 @@ CONTACTS["navy-pcte-0118"] = {
 
 let importCounter = 0;
 
+function isPdf(file: File): boolean {
+  return file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+}
+
 export async function importPdf(file: File): Promise<OpportunitySummary> {
-  if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
+  if (!isPdf(file)) {
     throw new Error("Upload a PDF — other formats aren't supported yet.");
   }
 
@@ -1617,6 +1742,7 @@ export async function importPdf(file: File): Promise<OpportunitySummary> {
   const summary: OpportunitySummary = {
     ...NO_EXPIRY,
     id,
+    source_url: null,
     title,
     agency: "Imported document",
     office: null,

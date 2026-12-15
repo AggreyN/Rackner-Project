@@ -90,6 +90,8 @@ class OpportunitySummary(BaseModel):
     # notices. vehicle_name is always null today: USAspending gives no name.
     vehicle_piid: Optional[str] = None
     vehicle_name: Optional[str] = None
+    # The notice on SAM.gov (or the award on USAspending); null when unknown.
+    source_url: Optional[str] = None
 
 
 # --- analysis ----------------------------------------------------------------
@@ -139,6 +141,13 @@ class SourceSection(BaseModel):
     page: int = 1
 
 
+class UploadedDocument(BaseModel):
+    id: int
+    filename: str
+    uploaded_at: datetime.datetime
+    mine: bool  # the signed-in user uploaded it, so may remove it
+
+
 class SourceDocument(BaseModel):
     opportunity_id: str
     label: str = ""
@@ -151,6 +160,8 @@ class SourceDocument(BaseModel):
     attachments_ingested: int = 0
     attachments_accounted: int = 0
     attachments_expected: int = 0
+    # PDFs users added to this notice; not counted in attachments_*.
+    uploads: list[UploadedDocument] = Field(default_factory=list)
 
 
 # --- spend -------------------------------------------------------------------

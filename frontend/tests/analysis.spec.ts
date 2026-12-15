@@ -50,7 +50,7 @@ test.describe("obligations", () => {
     const highlight = page.getByTestId("cite-highlight");
     await expect(highlight).toBeVisible();
     await expect(highlight).toHaveText(
-      "Offers are due no later than 2:00 PM ET on 30 August 2026 through the SAM.gov submission portal."
+      /^Offers are due no later than 2:00 PM ET on \d+ \w+ \d{4} through the SAM\.gov submission portal\.$/
     );
     if (!isDesktop(testInfo)) {
       // and the mobile toggle should now be on Source doc

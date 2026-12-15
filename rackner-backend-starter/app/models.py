@@ -371,5 +371,43 @@ class SourceSection(Base):
     text: Mapped[str] = mapped_column(Text, default="")
     page: Mapped[int] = mapped_column(Integer, default=1)
     position: Mapped[int] = mapped_column(Integer, default=0)  # document order
+    # The user upload this section came from; null = the notice's own text.
+    upload_id: Mapped[int | None] = mapped_column(
+        ForeignKey("uploaded_documents.id", ondelete="CASCADE"), index=True
+    )
 
     document: Mapped["SourceDocument"] = relationship(back_populates="sections")
+
+
+class UploadedDocument(Base):
+    """A PDF a user attached to an existing notice.
+
+    `text` is kept so every rebuild of the grounding document can re-include
+    it. Shared like the notice itself; only the uploader may remove it.
+    """
+
+    __tablename__ = "uploaded_documents"
+    __table_args__ = (
+        Index(
+            "uq_uploaded_documents_opp_hash",
+            "opportunity_id",
+            "content_hash",
+            unique=True,
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    opportunity_id: Mapped[str] = mapped_column(
+        ForeignKey("opportunities.id", ondelete="CASCADE")
+    )
+    # Null once the uploader's account is gone: shared text outlives it.
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    filename: Mapped[str] = mapped_column(String(512))
+    content_hash: Mapped[str] = mapped_column(String(64))  # sha256 hex
+    text: Mapped[str] = mapped_column(Text)
+    storage_key: Mapped[str] = mapped_column(String(1024))
+    uploaded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow
+    )

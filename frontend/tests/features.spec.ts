@@ -57,13 +57,13 @@ test("floating window and inline panel share one transcript", async ({ page }) =
   const win = page.getByTestId("floating-window");
   await win.getByPlaceholder(/Ask Anvil/i).fill("When is it due?");
   await win.getByRole("button", { name: "Send" }).click();
-  await expect(win.getByText(/30 August 2026/)).toBeVisible({ timeout: 15_000 });
+  await expect(win.getByText(/due 2:00 PM ET on/)).toBeVisible({ timeout: 15_000 });
 
   // Same conversation appears in the inline panel below the obligations.
   await page.getByTestId("floating-window-close").click();
   const inline = page.getByTestId("chat-panel");
   await expect(inline.getByText("When is it due?")).toBeVisible();
-  await expect(inline.getByText(/30 August 2026/)).toBeVisible();
+  await expect(inline.getByText(/due 2:00 PM ET on/)).toBeVisible();
 });
 
 test("the window drags and resizes", async ({ page, isMobile }) => {

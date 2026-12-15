@@ -83,6 +83,8 @@ export interface OpportunitySummary {
    *  is standalone or not a recompete. */
   vehicle_piid: string | null;
   vehicle_name: string | null;
+  /** The notice's page on SAM.gov; null when unknown. */
+  source_url: string | null;
 }
 
 // ---------- search filters ----------
@@ -193,6 +195,14 @@ export interface ContactVerification {
   checked_at: string | null;
 }
 
+/** A PDF a user added to the document by hand. */
+export interface UploadedDocument {
+  id: number;
+  filename: string;
+  uploaded_at: string; // ISO
+  mine: boolean; // the signed-in user uploaded it, so may remove it
+}
+
 export interface SourceDocument {
   opportunity_id: string;
   label: string; // e.g. "Source solicitation · HC1084-26-R-0042"
@@ -204,6 +214,7 @@ export interface SourceDocument {
   attachments_ingested?: number;
   attachments_accounted?: number;
   attachments_expected?: number;
+  uploads?: UploadedDocument[];
 }
 
 // ---------- spend history (USAspending.gov) ----------

@@ -126,6 +126,7 @@ def test_get_document(client, auth_headers, opportunity_id, solicitation):
         # Attachment-progress fields (SCHEMA_v2, 2026-08-21): partial docs
         # must be visibly partial on the wire.
         "attachments_ingested", "attachments_accounted", "attachments_expected",
+        "uploads",  # PDFs users added to the notice
     }
     secs = doc["sections"]
     assert len(secs) >= 3

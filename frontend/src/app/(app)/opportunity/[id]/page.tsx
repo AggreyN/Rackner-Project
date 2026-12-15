@@ -5,7 +5,7 @@
 // the left; the source document on the right (collapsible on desktop,
 // toggled on mobile). Every claim links back to the source text.
 
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import CompatibilityPanel from "@/components/CompatibilityPanel";
 import ObligationsPanel, { type CiteTarget } from "@/components/ObligationsPanel";
@@ -13,12 +13,21 @@ import SourcePane from "@/components/SourcePane";
 import SpendPanel from "@/components/SpendPanel";
 import ContactPanel from "@/components/ContactPanel";
 import ChatPanel from "@/components/ChatPanel";
+import DocumentUploads from "@/components/DocumentUploads";
 import FloatingWindow from "@/components/FloatingWindow";
 import BookmarkStar from "@/components/BookmarkStar";
 import Icon from "@/components/Icon";
 import StageSelect from "@/components/StageSelect";
 import { useChat } from "@/hooks/useChat";
-import { getAnalysis, getContact, getOpportunity, getSourceDocument, getSpend } from "@/lib/api";
+import {
+  deleteUploadedDocument,
+  getAnalysis,
+  getContact,
+  getOpportunity,
+  getSourceDocument,
+  getSpend,
+  uploadDocuments,
+} from "@/lib/api";
 import { usePipeline } from "@/lib/bookmarks";
 import type {
   Analysis,
@@ -48,6 +57,10 @@ export default function OpportunityPage({ params }: { params: Promise<{ id: stri
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [doc, setDoc] = useState<SourceDocument | null>(null);
   const [docMissing, setDocMissing] = useState(false); // no RFP posted yet
+  const [docBusy, setDocBusy] = useState<string | null>(null); // upload or removal
+  const [docError, setDocError] = useState<string | null>(null);
+  const [analysisRun, setAnalysisRun] = useState(0); // +1 when the document changes
+  const docChanged = useRef(false);
   const [spend, setSpend] = useState<SpendSummary | null>(null);
   const [contact, setContact] = useState<ContactResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -70,27 +83,103 @@ export default function OpportunityPage({ params }: { params: Promise<{ id: stri
     if (analysis || error) return;
     const t = setTimeout(() => setFirstGeneration(true), 4000);
     return () => clearTimeout(t);
-  }, [analysis, error]);
+  }, [analysis, error, analysisRun]);
 
   useEffect(() => {
     getOpportunity(id)
       .then(setOpp)
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
-    getAnalysis(id)
-      .then(setAnalysis)
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+    // An upload can finish before this first load; its document is newer.
     getSourceDocument(id)
-      .then(setDoc)
-      .catch(() => setDocMissing(true));
+      .then((d) => {
+        if (!docChanged.current) setDoc(d);
+      })
+      .catch(() => {
+        if (!docChanged.current) setDocMissing(true);
+      });
     getSpend(id).then(setSpend).catch(() => {});
     getContact(id).then(setContact).catch(() => {});
   }, [id]);
+
+  useEffect(() => {
+    let stale = false; // the document changed while this analysis was loading
+    getAnalysis(id)
+      .then((a) => {
+        if (!stale) setAnalysis(a);
+      })
+      .catch((e) => {
+        if (!stale) setError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      stale = true;
+    };
+  }, [id, analysisRun]);
+
+  async function changeDocument(busy: string, request: Promise<SourceDocument>) {
+    setDocBusy(busy);
+    setDocError(null);
+    try {
+      const next = await request;
+      docChanged.current = true;
+      setDoc(next);
+      setDocMissing(false);
+      setCite(null);
+      setAnalysis(null);
+      setError(null);
+      setFirstGeneration(false);
+      setAnalysisRun((n) => n + 1);
+    } catch (e) {
+      setDocError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDocBusy(null);
+    }
+  }
 
   function handleCite(target: CiteTarget) {
     setCite(target);
     setCollapsed(false); // desktop: make sure the evidence is visible
     setMobilePane("source"); // mobile: flip to the document
   }
+
+  const uploads = doc?.uploads ?? [];
+  const recompete = opp?.kind === "expiring_award";
+  // A recompete has no RFP yet by definition. The backend still builds a
+  // one-line document from the award's USAspending description, so docMissing
+  // is false in production; only an upload gives it something to read.
+  const noRfp = recompete && (docMissing || (doc !== null && uploads.length === 0));
+  const pending = (doc?.attachments_expected ?? 0) - (doc?.attachments_accounted ?? 0);
+
+  let uploadPrompt: string | null = null;
+  if (noRfp) {
+    uploadPrompt =
+      "No solicitation yet. If you have the current contract or a draft RFP, upload it to get cited obligations.";
+  } else if (docMissing || doc?.sections.length === 0) {
+    uploadPrompt =
+      "No document on file for this notice. Download its PDFs from SAM.gov, then upload them here.";
+  } else if (pending > 0 && uploads.length === 0) {
+    // Once files are uploaded we can't tell which attachments they replace.
+    uploadPrompt = `${pending} ${pending === 1 ? "attachment has" : "attachments have"} not loaded from SAM.gov. Download the PDFs there, then upload them here.`;
+  }
+
+  const documentUploads = opp && (
+    <DocumentUploads
+      uploads={uploads}
+      prompt={uploadPrompt}
+      isPrivate={/^imp(_|orted-)/.test(id)} // backend ids, then mock ids
+      samUrl={!recompete && /^https?:\/\//i.test(opp.source_url ?? "") ? opp.source_url : null}
+      busy={docBusy}
+      error={docError}
+      onUpload={(files) =>
+        void changeDocument(
+          `Reading ${files.length} ${files.length === 1 ? "file" : "files"}…`,
+          uploadDocuments(id, files)
+        )
+      }
+      onRemove={(u) =>
+        void changeDocument(`Removing ${u.filename}…`, deleteUploadedDocument(id, u.id))
+      }
+    />
+  );
 
   const subLine = opp
     ? [
@@ -165,6 +254,8 @@ export default function OpportunityPage({ params }: { params: Promise<{ id: stri
           </div>
           <p className="mb-4 mt-0.5 text-xs text-[#51606f]">{subLine}</p>
 
+          {documentUploads}
+
           <div className="space-y-4">
             {analysis ? (
               <>
@@ -179,20 +270,26 @@ export default function OpportunityPage({ params }: { params: Promise<{ id: stri
                     <h3 className="mb-2 text-xs font-semibold uppercase tracking-widest text-[#51606f]">
                       Obligations
                     </h3>
-                    <p className="text-sm leading-relaxed text-[#51606f]">
-                      No solicitation has been posted for this recompete yet, so there is nothing
-                      to extract or cite. Fit above is scored from the current award&apos;s scope
-                      and its USAspending record.{" "}
-                      {opp?.months_to_expiry !== null && opp?.months_to_expiry !== undefined && (
-                        <>
-                          Expect an RFP roughly{" "}
-                          <b className="text-[#16324f]">
-                            {Math.max(opp.months_to_expiry - 6, 0)}–{opp.months_to_expiry} months
-                          </b>{" "}
-                          from now — shape it before then.
-                        </>
-                      )}
-                    </p>
+                    {recompete && uploads.length === 0 ? (
+                      <p className="text-sm leading-relaxed text-[#51606f]">
+                        No solicitation has been posted for this recompete yet, so there is nothing
+                        to extract or cite. Fit above is scored from the current award&apos;s scope
+                        and its USAspending record.{" "}
+                        {opp?.months_to_expiry !== null && opp?.months_to_expiry !== undefined && (
+                          <>
+                            Expect an RFP roughly{" "}
+                            <b className="text-[#16324f]">
+                              {Math.max(opp.months_to_expiry - 6, 0)}–{opp.months_to_expiry} months
+                            </b>{" "}
+                            from now — shape it before then.
+                          </>
+                        )}
+                      </p>
+                    ) : (
+                      <p className="text-sm leading-relaxed text-[#51606f]">
+                        No obligations were found in this document.
+                      </p>
+                    )}
                   </div>
                 )}
               </>
@@ -240,12 +337,9 @@ export default function OpportunityPage({ params }: { params: Promise<{ id: stri
         >
           <SourcePane
             doc={doc}
-            // A recompete has no RFP yet by definition. The backend still
-            // builds a one-line document from the award's USAspending
-            // description, so docMissing is false in production — without
-            // the kind check the pane shows that lone line instead of the
-            // "no solicitation posted yet" explanation written for this case.
-            unavailable={docMissing || opp?.kind === "expiring_award"}
+            unavailable={noRfp}
+            missing={docMissing}
+            uploads={documentUploads}
             cite={cite}
             collapsed={collapsed}
             onToggle={() => setCollapsed(!collapsed)}

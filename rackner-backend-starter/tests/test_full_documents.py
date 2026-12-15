@@ -17,7 +17,7 @@ import pytest
 
 from app import config
 from app.database import SessionLocal
-from app.models import Analysis, Opportunity, SourceDocument, User
+from app.models import Analysis, Opportunity, SourceDocument, SourceSection, User
 from app.services import attachments
 from app.services.http import UpstreamError
 
@@ -349,8 +349,8 @@ def test_empty_doc_with_dead_links_stops_fetching_too(client, auth_headers, monk
 def test_losing_a_concurrent_build_race_serves_the_winner_not_a_500(
     client, auth_headers, opp_with_links, monkeypatch
 ):
-    """The unique index makes concurrent builders race; the loser's INSERT
-    raises at flush and must degrade to serving the winner's document."""
+    """A builder that finds an equally complete document committed during its
+    downloads must serve that one, not replace it or fail."""
 
     def fetch_and_lose_race(links):
         db = SessionLocal()
@@ -360,6 +360,9 @@ def test_losing_a_concurrent_build_race_serves_the_winner_not_a_500(
                     opportunity_id=opp_with_links,
                     label="the winner",
                     has_description=True,
+                    attachments_ingested=1,
+                    attachments_accounted=1,
+                    sections=[SourceSection(ref="C", text="WINNER CONTENT")],
                 )
             )
             db.commit()

@@ -25,6 +25,7 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
+from collections.abc import Iterable
 
 from app import config
 
@@ -50,6 +51,7 @@ _CHAR_FIXES = {
     "‐": "-", "‑": "-", "‒": "-", "–": "-",  # hyphens/dashes
     "—": "-", "―": "-", "−": "-",
     " ": " ", " ": " ", " ": " ", " ": " ",  # hard spaces
+    "\x00": "",  # Postgres rejects NUL in text; PDF extraction can emit it
     "­": "",                                                # soft hyphen
     "​": "", "‌": "", "‍": "", "﻿": "",      # zero-width
 }
@@ -70,6 +72,8 @@ def canonicalize(text: str) -> str:
     if not text:
         return ""
     text = text.replace("\r\n", "\n").replace("\r", "\n")
+    # Broken PDF font maps yield lone surrogates, which no database can encode.
+    text = text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
     text = unicodedata.normalize("NFKC", text)
     return text.translate(_CHAR_FIXES_TABLE)
 
@@ -136,19 +140,20 @@ def _split_by_page(raw: str) -> list[dict]:
     return sections
 
 
-def split_sections(raw: str) -> list[dict]:
+def split_sections(raw: str, taken: Iterable[str] = ()) -> list[dict]:
     """Split raw text into sections without altering a single character.
 
     Returns dicts of {ref, heading, text, page}. `text` is always exactly
     `raw[start:end]` for some span, so `raw.find(section['text'])` succeeds and
-    any quote found inside a section is also found in `raw`.
+    any quote found inside a section is also found in `raw`. `taken` lists refs
+    already used by the document these sections will join.
     """
     if not raw:
         return []
 
     matches = list(_HEADING_RE.finditer(raw))
     if not matches:
-        return _dedupe_refs(_split_by_page(raw))
+        return _dedupe_refs(_split_by_page(raw), taken)
 
     sections: list[dict] = []
 
@@ -167,17 +172,18 @@ def split_sections(raw: str) -> list[dict]:
         sections.append(
             {
                 # SCHEMA_v2: refs are stored WITHOUT the "§" prefix.
-                "ref": (ref or "").lstrip("§").strip(),
-                "heading": (m.group("heading") or "").strip(),
+                # Capped to leave room in the 255-char column for " #n".
+                "ref": (ref or "").lstrip("§").strip()[:240],
+                "heading": (m.group("heading") or "").strip()[:1000],  # column size
                 # Verbatim slice — the whole point of this module.
                 "text": raw[start:end],
                 "page": _page_for_offset(raw, start),
             }
         )
-    return _dedupe_refs(sections)
+    return _dedupe_refs(sections, taken)
 
 
-def _dedupe_refs(sections: list[dict]) -> list[dict]:
+def _dedupe_refs(sections: list[dict], taken: Iterable[str] = ()) -> list[dict]:
     """Make refs unique: 52.212-4, 52.212-4 #2, 52.212-4 #3, ...
 
     Real solicitation packages repeat clause numbers (base clause + alternates
@@ -187,13 +193,16 @@ def _dedupe_refs(sections: list[dict]) -> list[dict]:
     instance. Only the text is quoted, so suffixing the ref changes no
     grounding byte.
     """
+    used = set(taken)
     seen: dict[str, int] = {}
     for section in sections:
         ref = section["ref"]
         n = seen.get(ref, 0) + 1
+        while (unique := ref if n == 1 else f"{ref} #{n}") in used:
+            n += 1
         seen[ref] = n
-        if n > 1:
-            section["ref"] = f"{ref} #{n}"
+        used.add(unique)
+        section["ref"] = unique
     return sections
 
 
