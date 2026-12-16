@@ -12,6 +12,7 @@ import { FitText } from "@/components/ScoreBadge";
 import StageSelect from "@/components/StageSelect";
 import { useTracked, type Tracked } from "@/hooks/useTracked";
 import { toggleBookmark, updateEntry } from "@/lib/bookmarks";
+import { downloadPipelineCsv } from "@/lib/pipelineCsv";
 import type { OpportunitySummary, PipelineStage } from "@/lib/types";
 
 const COLUMNS: Array<{ id: string; label: string; stages: PipelineStage[]; hint: string }> = [
@@ -140,13 +141,28 @@ export default function PipelinePage() {
             Every opportunity you track, by capture stage. Star anything in Search or Recompetes to add it.
           </p>
         </div>
-        <Link
-          href="/search"
-          className="flex items-center gap-2 rounded-lg bg-[#16324f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0f2438]"
-        >
-          <Icon name="search" size={16} />
-          Find opportunities
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          {tracked.length > 0 && (
+            <button
+              type="button"
+              onClick={() => downloadPipelineCsv(tracked)}
+              disabled={loading} // a partly loaded pipeline would export short
+              data-testid="download-csv"
+              title="Every tracked opportunity with its stage and note"
+              className="flex items-center gap-2 rounded-lg border border-[#d7dee6] bg-white px-4 py-2.5 text-sm font-semibold text-[#16324f] hover:border-[#16324f] disabled:opacity-60"
+            >
+              <Icon name="download" size={16} />
+              Download CSV
+            </button>
+          )}
+          <Link
+            href="/search"
+            className="flex items-center gap-2 rounded-lg bg-[#16324f] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#0f2438]"
+          >
+            <Icon name="search" size={16} />
+            Find opportunities
+          </Link>
+        </div>
       </div>
 
       {loading && tracked.length === 0 ? (

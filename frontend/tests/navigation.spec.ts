@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
 import { signIn } from "./helpers";
 
@@ -90,6 +91,32 @@ test("moving a card between stages and adding a note stick", async ({ page }) =>
   await page.reload();
   const reloaded = page.getByTestId("column-pursuing").getByTestId("pipeline-card");
   await expect(reloaded).toContainText("Ask the CO about the IL5 timeline");
+});
+
+test("the pipeline downloads as a CSV that keeps notes as plain text", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/pipeline");
+  await expect(page.getByTestId("pipeline-empty")).toBeVisible();
+  await expect(page.getByTestId("download-csv")).toHaveCount(0);
+
+  await seedPipeline(page, [["navy-pcte-0118", "pursuing"], ["army-soc-w15p7t", "no_bid"]]);
+  await page.goto("/pipeline");
+  const card = page.getByTestId("pipeline-card").filter({ hasText: "Navy PCTE" });
+  await card.getByRole("button", { name: /Add a note/ }).click();
+  await card.getByRole("textbox").fill('=SUM(1,2) ask "CO"\nsecond line');
+  await card.getByRole("textbox").blur();
+
+  const download = page.waitForEvent("download");
+  await page.getByTestId("download-csv").click();
+  const file = await download;
+  expect(file.suggestedFilename()).toMatch(/^fdi-pipeline-\d{4}-\d{2}-\d{2}\.csv$/);
+  const csv = await readFile(await file.path(), "utf8");
+  expect(csv.startsWith('\uFEFF"Opportunity Name","Agency"')).toBe(true);
+  expect(csv).toContain('"Navy PCTE Cyber Training Environment Support","Dept. of the Navy","NAVWAR","Pursuing"');
+  expect(csv).toContain(`"'=SUM(1,2) ask ""CO""\nsecond line"`);
+  expect(csv).toContain('"Army Enterprise SOC Operations","Dept. of the Army","PEO EIS","No-bid","Recompete"');
+  expect(csv).toContain('"Alliant 2"');
+  expect(csv).toContain('/opportunity/navy-pcte-0118"');
 });
 
 test("the workspace shows the stage once an opportunity is tracked", async ({ page }) => {

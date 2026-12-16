@@ -13,6 +13,7 @@ const PATHS = {
   agency: "M3 21h18M5 21V10M19 21V10M9 21v-7M15 21v-7M2.5 10L12 4l9.5 6z",
   chat: "M5 18.5V6a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8.5z",
   upload: "M12 15V4M7.5 8.5L12 4l4.5 4.5M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4",
+  download: "M12 4v11M7.5 10.5L12 15l4.5-4.5M5 15v4a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-4",
   close: "M6 6l12 12M18 6L6 18",
   back: "M15 5l-7 7 7 7",
   forward: "M9 5l7 7-7 7",
