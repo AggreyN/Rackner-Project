@@ -13,8 +13,12 @@ the real field is "End Date", confirmed against the live service.)
 
 It does, however, SORT by "End Date" server-side AND support keyset pagination.
 Passing `last_record_sort_value` = the window's start date seeks straight to
-the first award ending on or after it, and then we read forward until past the
-window's end. One seek, then a bounded read.
+the first award ending on or after it.
+
+Hundreds of awards end every day, so reading forward from the window's start
+only ever shows its first day. The window is cut into slices instead, one seek
+each, filtered server-side by industry (or keyword) and size, and the best of
+every slice is kept.
 
 Offset pagination is not an option here: USAspending rejects any page past
 50,000 records ("Page #512 with limit 100 is over the maximum result limit"),
@@ -31,7 +35,11 @@ from __future__ import annotations
 
 import datetime
 import logging
+import re
+from itertools import zip_longest
 
+from app import config
+from app.services import fit
 from app.services.http import UpstreamError, post_json
 
 log = logging.getLogger(__name__)
@@ -59,7 +67,12 @@ _FIELDS = [
 ]
 
 _PAGE_SIZE = 100
-_MAX_PAGES_FORWARD = 15  # bounded read once the window is located
+# One request per slice, sent one at a time: USAspending publishes no limit but
+# its firewall answered a burst of parallel requests with a 403 block.
+_MAX_SLICES = 8
+_MONTHS_PER_SLICE = 2
+# USAspending rejects shorter keywords with a 422.
+MIN_KEYWORD_CHARS = 3
 
 # An award ending more than this far out is bad data, not a capture target.
 _MAX_PLAUSIBLE_YEARS = 25
@@ -72,6 +85,7 @@ def _page(
     order: str = "asc",
     after_value: str | None = None,
     after_id: int | None = None,
+    filters: dict | None = None,
 ) -> dict:
     """One page of awards sorted by End Date.
 
@@ -87,6 +101,7 @@ def _page(
             "time_period": [
                 {"start_date": "2019-01-01", "end_date": str(datetime.date.today())}
             ],
+            **(filters or {}),
         },
         "fields": _FIELDS,
         "limit": limit,
@@ -99,7 +114,7 @@ def _page(
         body["last_record_sort_value"] = after_value
         body["last_record_unique_id"] = after_id if after_id is not None else 0
 
-    return post_json(AWARD_SEARCH_URL, service=SERVICE, json=body, timeout=(5, 45))
+    return post_json(AWARD_SEARCH_URL, service=SERVICE, json=body, timeout=(5, 20))
 
 
 def _end_date(row: dict) -> datetime.date | None:
@@ -188,66 +203,92 @@ def _format_value(amount) -> str | None:
     return f"${value:.0f}"
 
 
+def search_codes(lifecycle: dict | None) -> list[str]:
+    """The plan's NAICS codes as USAspending takes them, or the IT defaults.
+
+    Plans are parsed from PDFs, so a code can come with words ("NAICS 541512")
+    or as a sector range ("31-33"). USAspending rejects any length but 2, 4 and
+    6 digits; an odd length is widened to its parent.
+    """
+    codes: list[str] = []
+    for raw in (lifecycle or {}).get("naics_codes") or []:
+        if sector := re.search(r"(?<![0-9])([0-9]{2})\s*[-–]\s*([0-9]{2})(?![0-9])", str(raw)):
+            codes += [str(n) for n in range(int(sector[1]), int(sector[2]) + 1)]
+        elif code := re.search(r"(?<![0-9])[0-9]{2,6}(?![0-9])", str(raw)):
+            codes.append(code[0][: len(code[0]) // 2 * 2])
+    return list(dict.fromkeys(codes)) or config.RECOMPETE_DEFAULT_NAICS
+
+
 def expiring_awards(
     *,
     from_months: int = 12,
     to_months: int = 18,
     limit: int = 25,
+    keyword: str | None = None,
+    lifecycle: dict | None = None,
     today: datetime.date | None = None,
 ) -> list[dict]:
-    """Awards whose period of performance ends inside the window.
+    """A sample of the awards whose period of performance ends inside the
+    window, spread across it, best fit and then largest first in each slice.
 
-    The 12-18 month default is the capture sweet spot from SCHEMA_v2.
+    If USAspending fails partway, the UpstreamError carries what was already
+    found as `partial`.
+
+    Without a keyword the search stays in the plan's NAICS codes. A keyword is
+    an explicit ask, so it searches every industry. The 12-18 month default is
+    the capture sweet spot from SCHEMA_v2.
     """
     today = today or datetime.date.today()
     window_start = today + datetime.timedelta(days=int(from_months * 30.44))
-    window_end = today + datetime.timedelta(days=int(to_months * 30.44))
+    window_days = max(1, int((to_months - from_months) * 30.44))
 
-    found: list[dict] = []
-    pages_read = 0
-    # Seek straight to the window's first award, then read forward.
-    after_value: str | None = window_start.isoformat()
-    after_id: int | None = 0
-    exhausted = False
+    filters: dict = {"award_amounts": [{"lower_bound": config.RECOMPETE_MIN_VALUE}]}
+    if keyword:
+        filters["keywords"] = [keyword]
+    else:
+        filters["naics_codes"] = {"require": search_codes(lifecycle)}
 
-    while pages_read < _MAX_PAGES_FORWARD and len(found) < limit and not exhausted:
-        payload = _page(after_value=after_value, after_id=after_id)
-        rows = payload.get("results") or []
-        pages_read += 1
-        if not rows:
-            break
+    slices = min(_MAX_SLICES, max(1, (to_months - from_months) // _MONTHS_PER_SLICE))
+    edges = [
+        window_start + datetime.timedelta(days=window_days * i // slices)
+        for i in range(slices + 1)
+    ]
 
-        for row in rows:
+    def best_of(i: int) -> list[dict]:
+        payload = _page(after_value=edges[i].isoformat(), after_id=0, filters=filters)
+        last = i == slices - 1
+        found = []
+        # shortcut: one page per slice, so a busy slice is sampled from its
+        # first days. Read more pages if users report missing contracts; until
+        # then the pages must call this a sample, never a total.
+        for row in payload.get("results") or []:
             end = _end_date(row)
-            if end is None or end < window_start:
+            if end is None or end < edges[i]:
                 continue
-            if end > window_end:
-                # Ascending sort: everything after this is past the window.
-                exhausted = True
-                break
+            if end > edges[i + 1] or (end == edges[i + 1] and not last):
+                break  # ascending sort: the rest belongs to later slices
             summary = _to_summary(row, today)
-            if summary:
+            if summary and summary["id"]:
                 found.append(summary)
-                if len(found) >= limit:
-                    break
-
-        meta = payload.get("page_metadata") or {}
-        if not meta.get("hasNext"):
-            break
-        after_value = meta.get("last_record_sort_value") or after_value
-        after_id = meta.get("last_record_unique_id") or 0
-
-    if pages_read >= _MAX_PAGES_FORWARD and len(found) < limit:
-        # No silent caps: say when coverage was bounded.
-        log.info(
-            "recompete radar stopped at the %d-page read cap with %d results "
-            "(window %d-%d months)",
-            _MAX_PAGES_FORWARD,
-            len(found),
-            from_months,
-            to_months,
+        found.sort(
+            key=lambda s: (fit.score(s, lifecycle) or 0.0, s["current_award_value"] or 0.0),
+            reverse=True,
         )
-    return found
+        return found
+
+    def spread() -> list[dict]:
+        # The best of every slice, then every second-best, and so on: any
+        # prefix of the result still covers the whole window.
+        return [s for tier in zip_longest(*ranked) for s in tier if s is not None][:limit]
+
+    ranked: list[list[dict]] = []
+    try:
+        for i in range(slices):
+            ranked.append(best_of(i))
+    except UpstreamError as exc:
+        exc.partial = spread()
+        raise
+    return spread()
 
 
 def spend_summary(

@@ -137,6 +137,15 @@ EMAIL_VERIFY_TTL_DAYS = float(os.getenv("EMAIL_VERIFY_TTL_DAYS", "30"))
 # radar (expiring awards) and imported opportunities are never filtered.
 SAM_MIN_RUNWAY_DAYS = int(os.getenv("SAM_MIN_RUNWAY_DAYS", "90"))
 
+# Recompete radar: which expiring awards are worth showing. The NAICS codes
+# apply when the user has no lifecycle plan (or it lists none): IT services.
+RECOMPETE_DEFAULT_NAICS = [
+    c.strip()
+    for c in os.getenv("RECOMPETE_DEFAULT_NAICS", "541511,541512,541513,541519").split(",")
+    if c.strip()
+]
+RECOMPETE_MIN_VALUE = float(os.getenv("RECOMPETE_MIN_VALUE", "250000"))
+
 SAM_MAX_ATTACHMENTS = int(os.getenv("SAM_MAX_ATTACHMENTS", "8"))
 # After a fetch pass that could NOT resolve every link (dead host, quota stop),
 # wait this long before re-running a pass — otherwise every document read

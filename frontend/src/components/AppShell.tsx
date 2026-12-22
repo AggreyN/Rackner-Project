@@ -5,13 +5,11 @@
 // tablets and phones. It also carries the lifecycle-plan status and the
 // account menu, which used to live in TopBar.
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { clearSession } from "@/lib/auth";
-import { searchOpportunities } from "@/lib/api";
 import { usePipeline } from "@/lib/bookmarks";
-import { RECOMPETE_WINDOW } from "@/lib/types";
 import { useProfile } from "@/hooks/useProfile";
 import Icon, { type IconName } from "./Icon";
 
@@ -28,22 +26,10 @@ function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(href + "/");
 }
 
-/** Pipeline = tracked opportunities still in play; recompetes = awards
- *  sitting inside the 12–18 mo capture window right now. */
+/** Pipeline = tracked opportunities still in play. */
 function useNavCounts(): Record<string, number | undefined> {
-  const pipeline = usePipeline();
-  const [inWindow, setInWindow] = useState<number | undefined>();
-  useEffect(() => {
-    searchOpportunities("", {
-      kinds: ["expiring_award"],
-      expiring_from: RECOMPETE_WINDOW.from,
-      expiring_to: RECOMPETE_WINDOW.to,
-    })
-      .then((rows) => setInWindow(rows.length))
-      .catch(() => {});
-  }, []);
-  const active = pipeline.filter((e) => !["won", "lost", "no_bid"].includes(e.stage)).length;
-  return { "/pipeline": active, "/recompetes": inWindow };
+  const active = usePipeline().filter((e) => !["won", "lost", "no_bid"].includes(e.stage)).length;
+  return { "/pipeline": active };
 }
 
 function Brand({ compact = false }: { compact?: boolean }) {

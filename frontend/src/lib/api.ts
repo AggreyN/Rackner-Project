@@ -213,6 +213,17 @@ export async function searchOpportunities(
   return json(await fetch(`${BASE}/opportunities/search?${params}`, { headers: headers() }));
 }
 
+/** The recompete radar: a sample of awards ending in the next 24 months, spread
+ *  across the window. Never show its length as a total. One shared search, so
+ *  the backend fetches it once. */
+export async function getRecompetes(): Promise<OpportunitySummary[]> {
+  const filters: SearchFilters = { kinds: ["expiring_award"], expiring_from: 0, expiring_to: 24 };
+  if (USE_MOCK) return mock.searchOpportunities("", filters);
+  const params = filterParams(filters);
+  params.set("limit", "60"); // everything the backend keeps per search
+  return json(await fetch(`${BASE}/opportunities/search?${params}`, { headers: headers() }));
+}
+
 export async function getSuggested(filters: SearchFilters = {}): Promise<OpportunitySummary[]> {
   if (USE_MOCK) return mock.getSuggested(filters);
   const params = filterParams(filters);

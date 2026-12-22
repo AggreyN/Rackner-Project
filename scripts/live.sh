@@ -34,7 +34,10 @@ export NEXT_PUBLIC_API_URL="http://localhost:$API" NEXT_DIST_DIR=.next/live
 cd rackner-backend-starter
 venv/bin/python -m alembic upgrade head >"$DATA/migrate.log" 2>&1 || { cat "$DATA/migrate.log"; exit 1; }
 venv/bin/python scripts/seed_live.py
+# In the check the API reaches no outside service: a dead proxy fails every call.
+if [ "${1:-}" = "--check" ]; then export HTTPS_PROXY=http://127.0.0.1:9; fi
 venv/bin/python -m uvicorn app.main:app --port $API >"$DATA/api.log" 2>&1 & PIDS+=($!)
+unset HTTPS_PROXY
 cd ../frontend
 # next directly, not through npm: killing npm would leave the server running.
 node node_modules/next/dist/bin/next dev --port $WEB >"$DATA/web.log" 2>&1 & PIDS+=($!)

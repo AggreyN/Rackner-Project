@@ -21,9 +21,11 @@ from __future__ import annotations
 
 import datetime
 import logging
+import threading
+import time
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
-from sqlalchemy import case, select
+from sqlalchemy import case, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -276,18 +278,86 @@ def _fill_resource_links(db: Session, row: Opportunity) -> None:
     db.commit()
 
 
-def _usaspending_key(from_m: int, to_m: int) -> str:
+# Fetched and cached per recompete search whatever the caller's limit, so the
+# Overview and the Recompetes page share one fetch. One AI scoring call covers
+# a page this long (config.FIT_PRESCREEN_MAX_ROWS).
+_RADAR_ROWS = 60
+
+# One recompete fetch at a time, and none for a while after a failure, instead
+# of retrying on every page load. "*" pauses every search (USAspending refused
+# us); otherwise only the search that failed.
+# shortcut: per process, move to the ledger table if many workers are run.
+_awards_lock = threading.Lock()
+_AWARDS_WAIT_S = 20
+_AWARDS_PAUSE_S = 600
+_awards_paused: dict[str, float] = {}
+
+
+def _fetch_awards(db: Session, key: str, **search) -> list[dict]:
+    db.rollback()  # hold no connection while waiting; re-read the ledger after
+    if not _awards_lock.acquire(timeout=_AWARDS_WAIT_S):
+        raise UpstreamError("USAspending.gov", "Another search is still running.")
+    try:
+        if _ledger_is_fresh(db, key):
+            cached = _replay_awards(db, key)
+            if cached is not None:
+                return cached  # another request fetched it while we waited
+        now = time.monotonic()
+        for paused in [k for k, until in _awards_paused.items() if until <= now]:
+            del _awards_paused[paused]
+        if "*" in _awards_paused or key in _awards_paused:
+            raise UpstreamError("USAspending.gov", "A recent request failed; retrying soon.")
+        db.rollback()
+        try:
+            awards = usaspending.expiring_awards(limit=_RADAR_ROWS, **search)
+        except UpstreamError as exc:
+            refused = exc.detail.startswith(("HTTP 403", "HTTP 429"))
+            _awards_paused["*" if refused else key] = time.monotonic() + _AWARDS_PAUSE_S
+            # What did arrive feeds the fallback, which reads newest first: save
+            # the best row last.
+            _cache(db, exc.partial[::-1])
+            raise
+        _cache(db, awards)
+        _ledger_stamp(db, key, [a["id"] for a in awards])
+        return awards
+    finally:
+        _awards_lock.release()
+
+
+def _usaspending_key(from_m: int, to_m: int, keyword: str | None, lifecycle: dict | None) -> str:
+    """Everything that changes which awards come back, or their order."""
     import hashlib
+    import json
 
-    return hashlib.sha256(f"usaspending|{from_m}|{to_m}".encode()).hexdigest()
+    raw = json.dumps(["usaspending", from_m, to_m, (keyword or "").lower(), lifecycle], sort_keys=True)
+    return hashlib.sha256(raw.encode()).hexdigest()
 
 
-def _cached_award_rows(db: Session, from_m: int, to_m: int, limit: int) -> list[dict]:
-    """Replay the recompete radar from cached rows — no live multi-page POSTs.
+def _replay_awards(db: Session, key: str) -> list[dict] | None:
+    """The awards this exact search last returned, in order. None = never ran."""
+    ledger = db.scalar(select(SearchFetch).where(SearchFetch.query_key == key))
+    if ledger is None or ledger.result_ids is None:
+        return None
+    rows = {
+        r.id: r
+        for r in db.scalars(select(Opportunity).where(Opportunity.id.in_(ledger.result_ids)))
+    }
+    # _replayed: already cached, so _cache must not re-stamp them.
+    today = datetime.date.today()
+    return [
+        {**_to_summary(rows[i]), "_replayed": True}
+        for i in ledger.result_ids
+        # A long outage replays old results: drop contracts that have since ended.
+        if i in rows and rows[i].expiry_date and rows[i].expiry_date >= today
+    ]
 
-    Same freshness-ledger pattern as SAM search: USAspending has no quota,
-    but its keyset pagination costs seconds of latency on EVERY dashboard
-    load, and an outage used to blank the radar (now it serves stale)."""
+
+def _cached_award_rows(
+    db: Session, from_m: int, to_m: int, limit: int, codes: list[str] | None
+) -> list[dict]:
+    """Cached awards that meet the search's own rules: the last resort when
+    USAspending is down and this exact search has never run. No `codes` means
+    every industry (a keyword search)."""
     today = datetime.date.today()
     rows = db.scalars(
         select(Opportunity)
@@ -295,6 +365,8 @@ def _cached_award_rows(db: Session, from_m: int, to_m: int, limit: int) -> list[
             Opportunity.owner_id.is_(None),
             Opportunity.kind == "expiring_award",
             Opportunity.expiry_date.is_not(None),
+            Opportunity.current_award_value >= config.RECOMPETE_MIN_VALUE,
+            *([or_(*(Opportunity.naics.startswith(c) for c in codes))] if codes else []),
         )
         .order_by(Opportunity.fetched_at.desc())
         .limit(500)
@@ -317,14 +389,15 @@ def _record_sam_fetch(db: Session, query: str, sam_kinds: list[str] | None) -> N
     _ledger_stamp(db, key)
 
 
-def _ledger_stamp(db: Session, key: str) -> None:
+def _ledger_stamp(db: Session, key: str, result_ids: list[str] | None = None) -> None:
     now = datetime.datetime.now(datetime.timezone.utc)
     row = db.scalar(select(SearchFetch).where(SearchFetch.query_key == key))
     if row is None:
-        row = SearchFetch(query_key=key, fetched_at=now)
+        row = SearchFetch(query_key=key, fetched_at=now, result_ids=result_ids)
         db.add(row)
     else:
         row.fetched_at = now
+        row.result_ids = result_ids
     try:
         db.commit()
     except IntegrityError:
@@ -436,6 +509,7 @@ def _collect(
     expiring_from: int | None,
     expiring_to: int | None,
     limit: int,
+    lifecycle: dict | None,
 ) -> list[dict]:
     """Query whichever sources the requested kinds imply — independently.
 
@@ -513,30 +587,32 @@ def _collect(
     if wants_expiring:
         from_m = expiring_from if expiring_from is not None else 12
         to_m = expiring_to if expiring_to is not None else 18
-        usp_key = _usaspending_key(from_m, to_m)
-        if _ledger_is_fresh(db, usp_key):
-            expiring = _cached_award_rows(db, from_m, to_m, limit)
-        else:
+        text = query.strip()
+        keyword = text if len(text) >= usaspending.MIN_KEYWORD_CHARS else None
+        usp_key = _usaspending_key(from_m, to_m, keyword, lifecycle)
+        searched = keyword is not None  # did the source itself apply the query?
+        expiring = _replay_awards(db, usp_key) if _ledger_is_fresh(db, usp_key) else None
+        if expiring is None:
             try:
-                expiring = usaspending.expiring_awards(
-                    from_months=from_m, to_months=to_m, limit=limit
+                expiring = _fetch_awards(
+                    db,
+                    usp_key,
+                    from_months=from_m,
+                    to_months=to_m,
+                    keyword=keyword,
+                    lifecycle=lifecycle,
                 )
-                # Cache the FULL fetched set BEFORE any q-filtering: the
-                # ledger marks this window fresh, so rows dropped here would
-                # otherwise vanish from every replayed dashboard for 12h
-                # (audit-2: a "cyber" search poisoned the whole radar).
-                _cache(db, expiring)
-                _ledger_stamp(db, usp_key)
             except UpstreamError as exc:
                 failures.append(exc)
                 # Serve-stale, like the SAM path — an outage must not blank
                 # the recompete radar.
-                expiring = _cached_award_rows(db, from_m, to_m, limit)
-        # USAspending has no free-text search, so apply `q` here — otherwise a
-        # text search would return recompete rows about anything, which reads
-        # as wrong results rather than a missing filter.
-        if query:
-            needle = query.lower()
+                expiring = _replay_awards(db, usp_key)
+                if expiring is None:
+                    codes = None if keyword else usaspending.search_codes(lifecycle)
+                    expiring = _cached_award_rows(db, from_m, to_m, 500, codes)
+                    searched = False
+        if text and not searched:
+            needle = text.lower()
             expiring = [
                 row
                 for row in expiring
@@ -546,6 +622,7 @@ def _collect(
                     for field in ("title", "description", "incumbent", "agency", "solicitation_number")
                 ).lower()
             ]
+        expiring = expiring[:limit]
         results.extend(expiring)
 
     if not results and failures:
@@ -568,6 +645,7 @@ def search_opportunities(
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> list[OpportunitySummary]:
+    lifecycle = _lifecycle(db, user)
     results = _collect(
         db,
         query=q,
@@ -575,9 +653,10 @@ def search_opportunities(
         expiring_from=expiring_from,
         expiring_to=expiring_to,
         limit=limit,
+        lifecycle=lifecycle,
     )
     _cache(db, results)
-    _apply_fit(db, user, results, _lifecycle(db, user))
+    _apply_fit(db, user, results, lifecycle)
     return _clean(results)
 
 
@@ -603,6 +682,7 @@ def suggested_opportunities(
         expiring_from=expiring_from,
         expiring_to=expiring_to,
         limit=limit,
+        lifecycle=lifecycle,
     )
     _cache(db, results)
     _apply_fit(db, user, results, lifecycle)

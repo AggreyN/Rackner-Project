@@ -191,8 +191,9 @@ def _reset_module_throttles():
     memo (a test that opts into a real TTL would suppress later tests that
     reuse the same opportunity id)."""
     from app import auth
-    from app.routes import documents
+    from app.routes import documents, opportunities
 
+    opportunities._awards_paused.clear()  # a stubbed outage pauses the radar
     auth._jwks_cache["miss_refetch_at"] = None
     documents._fetch_backoff.clear()
     from app.services import email_verify

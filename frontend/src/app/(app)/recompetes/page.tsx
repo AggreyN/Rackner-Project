@@ -10,7 +10,7 @@ import Link from "next/link";
 import BookmarkStar from "@/components/BookmarkStar";
 import { vehicleLabel, VEHICLE_HINT } from "@/components/OpportunityCard";
 import { FitText } from "@/components/ScoreBadge";
-import { searchOpportunities } from "@/lib/api";
+import { getRecompetes } from "@/lib/api";
 import type { OpportunitySummary } from "@/lib/types";
 import { RECOMPETE_WINDOW } from "@/lib/types";
 
@@ -63,7 +63,7 @@ export default function RecompetesPage() {
   const [view, setView] = useState<ViewKey>("all");
 
   useEffect(() => {
-    searchOpportunities("", { kinds: ["expiring_award"], expiring_from: 0, expiring_to: RUNWAY })
+    getRecompetes()
       .then((r) =>
         setRows(r.filter((o) => o.months_to_expiry !== null).sort((a, b) => a.months_to_expiry! - b.months_to_expiry!))
       )
@@ -83,9 +83,11 @@ export default function RecompetesPage() {
       <div className="max-w-[1180px]">
         <h1 className="text-2xl font-semibold text-[#16324f]">Recompetes</h1>
         <p className="mt-1 max-w-2xl text-sm leading-relaxed text-[#51606f]">
-          Contracts ending in the next 24 months, from USAspending. The shaded band is the capture
-          window: early enough to meet the contracting officer and shape the requirement before the
-          RFP posts.
+          A sample of contracts worth $250K or more ending in the next 24 months, from USAspending, in
+          your plan&apos;s NAICS codes (IT services without a plan). There are more: search a keyword
+          and choose the recompete timing to look further. The shaded band is
+          the capture window: early enough to meet the contracting officer and shape the requirement
+          before the RFP posts.
         </p>
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
@@ -112,7 +114,7 @@ export default function RecompetesPage() {
           </div>
           {rows && (
             <p className="tabular text-sm text-[#51606f]">
-              {all.length} expiring · {inWindow} in the capture window
+              {all.length} sampled · {inWindow} of them in the capture window
             </p>
           )}
         </div>
@@ -150,7 +152,7 @@ export default function RecompetesPage() {
             <p className="p-6 text-sm text-[#51606f]">
               {error
                 ? "Couldn't load expiring awards from USAspending. Try again in a minute."
-                : "No awards expire in this range."}
+                : "None of the sampled contracts end in this range."}
             </p>
           ) : (
             shown.map((o) => {

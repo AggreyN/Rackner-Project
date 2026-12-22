@@ -11,7 +11,7 @@ router = APIRouter(tags=["health"])
 
 @router.get("/")
 @router.get("/health")
-def health() -> dict:
+async def health() -> dict:  # async: must answer while every worker thread is busy
     """Liveness check — no auth required.
 
     Exposed at both `/` and `/health`: the ALB target group and the container

@@ -201,6 +201,8 @@ class SearchFetch(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     query_key: Mapped[str] = mapped_column(String(64))  # sha256 hex
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # Recompete searches only: the award ids returned, best first.
+    result_ids: Mapped[list | None] = mapped_column(JSON)
 
 
 class FitEstimate(Base):

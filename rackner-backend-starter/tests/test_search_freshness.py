@@ -237,6 +237,7 @@ def test_usaspending_outage_serves_stale_awards(client, auth_headers, monkeypatc
             id="AWD-STALE-1", title="Stale radar award", agency="DoD"
         )
         row.kind = "expiring_award"
+        row.naics, row.current_award_value = "541512", 1_000_000
         row.expiry_date = datetime.date.today() + datetime.timedelta(days=450)
         db.add(row)
         db.commit()

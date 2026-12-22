@@ -196,7 +196,7 @@ function SearchInner() {
               <h2 className="text-base font-semibold text-[#16324f]">
                 {!settled
                   ? "Searching…"
-                  : `${results.length} result${results.length === 1 ? "" : "s"}${
+                  : `Showing ${results.length} result${results.length === 1 ? "" : "s"}${
                       (urlQuery ?? "").trim() ? ` for “${(urlQuery ?? "").trim()}”` : ""
                     }`}
               </h2>

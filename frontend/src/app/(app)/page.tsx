@@ -12,9 +12,9 @@ import Icon from "@/components/Icon";
 import { FitText } from "@/components/ScoreBadge";
 import { useProfile } from "@/hooks/useProfile";
 import { useTracked } from "@/hooks/useTracked";
-import { getSuggested, searchOpportunities } from "@/lib/api";
+import { getRecompetes, getSuggested } from "@/lib/api";
 import type { OpportunitySummary } from "@/lib/types";
-import { PIPELINE_STAGES, RECOMPETE_WINDOW } from "@/lib/types";
+import { PIPELINE_STAGES } from "@/lib/types";
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -107,7 +107,7 @@ export default function OverviewPage() {
   }, [hasPlan]);
 
   useEffect(() => {
-    searchOpportunities("", { kinds: ["expiring_award"], expiring_from: 0, expiring_to: 24 })
+    getRecompetes()
       .then(setRecompetes)
       .catch(() => setRecompetes([]));
   }, []);
@@ -118,16 +118,11 @@ export default function OverviewPage() {
   );
   const closing = [...open].sort((a, b) => a.opp.days_to_close! - b.opp.days_to_close!);
   const dueSoon = closing.filter((t) => t.opp.days_to_close! <= 14).length;
-  const inWindow = (recompetes ?? []).filter(
-    (o) =>
-      o.months_to_expiry !== null &&
-      o.months_to_expiry >= RECOMPETE_WINDOW.from &&
-      o.months_to_expiry <= RECOMPETE_WINDOW.to
-  ).length;
 
   const deadlineMarks = closing.map((t) => deadlineMark(t.opp.id, t.opp.title, t.opp.days_to_close!));
   const recompeteMarks = (recompetes ?? [])
     .filter((o) => o.months_to_expiry !== null && o.months_to_expiry >= 0)
+    .slice(0, 25) // more marks than this overlap; the Recompetes page has the rest
     .map((o) => recompeteMark(o.id, o.title, o.months_to_expiry!, trackedIds.has(o.id)));
 
   const matches = (suggested ?? []).slice(0, 5);
@@ -139,14 +134,10 @@ export default function OverviewPage() {
   const decided = counts.filter((s) => s.decided).reduce((sum, s) => sum + s.n, 0);
   const maxCount = Math.max(1, ...activeStages.map((s) => s.n));
 
-  const summary = [
+  const summary =
     tracked.length === 0
       ? "Nothing tracked yet"
-      : `${dueSoon} deadline${dueSoon === 1 ? "" : "s"} in the next 14 days`,
-    recompetes !== null && `${inWindow} recompete${inWindow === 1 ? "" : "s"} in the capture window`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+      : `${dueSoon} deadline${dueSoon === 1 ? "" : "s"} in the next 14 days`;
 
   return (
     <main className="flex-1 px-4 pb-12 pt-6 sm:px-8">

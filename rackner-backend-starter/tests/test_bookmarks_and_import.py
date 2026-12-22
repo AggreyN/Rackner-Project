@@ -167,8 +167,8 @@ def test_fresh_search_row_still_gets_its_description_fetched(client, auth_header
 
 def test_query_filtered_search_does_not_poison_the_radar(client, auth_headers, monkeypatch):
     """audit-2: a q-filtered search cached only matching awards while
-    stamping the window fresh — the dashboard lost the rest for 12h. The
-    full fetched set must be cached BEFORE filtering."""
+    stamping the window fresh — the dashboard lost the rest for 12h. Each
+    search keeps its own results."""
     from app.services import usaspending
 
     expiry = (datetime.date.today() + datetime.timedelta(days=450)).isoformat()
@@ -181,10 +181,11 @@ def test_query_filtered_search_does_not_poison_the_radar(client, auth_headers, m
             "fit_score": None, "expiry_date": expiry, "months_to_expiry": 15,
             "current_award_value": 5.0,
         }
-        return [
+        rows = [
             {**base, "id": "AWD-CYBER", "title": "Cyber ops award", "agency": "DoD", "incumbent": None},
             {**base, "id": "AWD-CATERING", "title": "Catering services award", "agency": "USDA", "incumbent": None},
         ]
+        return rows[:1] if kw["keyword"] else rows
 
     monkeypatch.setattr(usaspending, "expiring_awards", awards)
 
@@ -196,7 +197,7 @@ def test_query_filtered_search_does_not_poison_the_radar(client, auth_headers, m
     # ...but the replayed dashboard (same fresh window) must have BOTH.
     r = client.get("/opportunities/search?q=&kinds=expiring_award", headers=auth_headers)
     ids = {row["id"] for row in r.json()}
-    assert {"AWD-CYBER", "AWD-CATERING"} <= ids, "the full fetched set must be cached"
+    assert {"AWD-CYBER", "AWD-CATERING"} <= ids, "a keyword search must not replace the radar"
 
 
 def test_replay_does_not_bump_fetched_at(client, auth_headers, monkeypatch):

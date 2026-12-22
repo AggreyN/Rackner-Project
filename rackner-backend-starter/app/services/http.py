@@ -55,6 +55,7 @@ class UpstreamError(RuntimeError):
 
     def __init__(self, service: str, detail: str):
         super().__init__(f"{service}: {detail}")
+        self.partial: list[dict] = []  # results fetched before the failure
         self.service = service
         self.detail = detail
 

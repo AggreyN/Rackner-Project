@@ -165,13 +165,23 @@ def test_query_filters_expiring_awards(client, auth_headers, monkeypatch):
     catering = {**cyber, "id": "AWD-FOOD", "title": "Cafeteria services",
                 "description": "food service", "incumbent": "TASTY LLC"}
 
-    monkeypatch.setattr(usaspending, "expiring_awards", lambda **kw: [dict(cyber), dict(catering)])
+    asked = []
+
+    def awards(**kw):
+        asked.append(kw["keyword"])
+        return [dict(cyber)] if kw["keyword"] else [dict(cyber), dict(catering)]
+
+    monkeypatch.setattr(usaspending, "expiring_awards", awards)
     monkeypatch.setattr(samgov, "search", lambda *a, **k: [])
 
     r = client.get("/opportunities/search?q=cyber&kinds=expiring_award", headers=auth_headers)
-    ids = [o["id"] for o in r.json()]
-    assert "AWD-CYBER" in ids, "matching award was filtered out"
-    assert "AWD-FOOD" not in ids, "free-text query was ignored for expiring awards"
+    assert asked == ["cyber"], "USAspending must apply the keyword, not just the rows we hold"
+    assert [o["id"] for o in r.json()] == ["AWD-CYBER"]
+
+    # Too short for USAspending's keyword filter, so it is applied here.
+    r = client.get("/opportunities/search?q=so&kinds=expiring_award", headers=auth_headers)
+    assert asked == ["cyber", None]
+    assert [o["id"] for o in r.json()] == ["AWD-CYBER"]
 
 
 def test_empty_query_keeps_all_expiring_awards(client, auth_headers, monkeypatch):

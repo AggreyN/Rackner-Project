@@ -252,7 +252,7 @@ export default function CaptureTimeline({
     return () => ro.disconnect();
   }, []);
 
-  const beyond = recompetes.filter((m) => m.months > HORIZON).length;
+  const beyond = recompetes.some((m) => m.months > HORIZON);
   const bandLeft = pos(RECOMPETE_WINDOW.from) * 100;
   const bandWidth = (pos(RECOMPETE_WINDOW.to) - pos(RECOMPETE_WINDOW.from)) * 100;
 
@@ -274,9 +274,9 @@ export default function CaptureTimeline({
             <span className="h-2.5 w-2.5 rounded-full border-2 border-[#16324f] bg-white" /> Contract
             expiry (grey outside the window, filled = tracked)
           </span>
-          {beyond > 0 && (
+          {beyond && (
             <Link href="/recompetes" className="text-[#16324f] underline">
-              +{beyond} beyond 18 mo
+              More beyond 18 mo
             </Link>
           )}
         </div>
