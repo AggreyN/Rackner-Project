@@ -1,7 +1,7 @@
 import type { Tracked } from "@/hooks/useTracked";
 import { PIPELINE_STAGES } from "@/lib/types";
 
-type Value = string | number | null;
+type Value = string | number | null | undefined;
 
 const COLUMNS: Array<[string, (t: Tracked) => Value]> = [
   // Salesforce rejects opportunity names over 120 characters.
@@ -31,7 +31,7 @@ const COLUMNS: Array<[string, (t: Tracked) => Value]> = [
 ];
 
 function cell(value: Value): string {
-  if (value === null) return "";
+  if (value == null) return "";
   if (typeof value === "number") return String(value);
   // Excel runs text starting with these as a formula; notices and notes are
   // free text from outside, so a leading apostrophe keeps them as text.

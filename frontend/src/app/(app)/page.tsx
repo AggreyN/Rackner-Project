@@ -94,7 +94,7 @@ function Skeleton({ rows = 3 }: { rows?: number }) {
 export default function OverviewPage() {
   const router = useRouter();
   const { profile } = useProfile();
-  const { tracked, loading: trackedLoading } = useTracked();
+  const { tracked, loading: trackedLoading, failed } = useTracked();
   const [query, setQuery] = useState("");
   const [suggested, setSuggested] = useState<OpportunitySummary[] | null>(null);
   const [recompetes, setRecompetes] = useState<OpportunitySummary[] | null>(null);
@@ -134,8 +134,9 @@ export default function OverviewPage() {
   const decided = counts.filter((s) => s.decided).reduce((sum, s) => sum + s.n, 0);
   const maxCount = Math.max(1, ...activeStages.map((s) => s.n));
 
-  const summary =
-    tracked.length === 0
+  const summary = failed
+    ? `${failed} tracked ${failed === 1 ? "opportunity" : "opportunities"} couldn't be loaded. Reload to try again.`
+    : tracked.length === 0
       ? "Nothing tracked yet"
       : `${dueSoon} deadline${dueSoon === 1 ? "" : "s"} in the next 14 days`;
 

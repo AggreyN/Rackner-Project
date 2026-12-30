@@ -801,10 +801,14 @@ def _maybe_prewarm(
 def get_opportunity(
     opportunity_id: str,
     background: BackgroundTasks,
+    peek: bool = Query(False, description="card data only: no SAM call, no analysis"),
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> OpportunitySummary:
     """Cached if we have it, otherwise fetched from SAM.gov and cached.
+
+    `peek` is for lists of tracked notices: the user has not opened them, so
+    it spends no SAM quota and starts no AI analysis.
 
     The description is fetched here and not during search: it is a second
     round-trip per notice, and it is what /document grounds obligations in.
@@ -812,6 +816,12 @@ def get_opportunity(
     row = db.get(Opportunity, opportunity_id)
     if row is not None:
         ensure_visible(row, user)
+    if peek:
+        if row is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown opportunity.")
+        summary = _to_summary(row)
+        _apply_fit(db, user, [summary], _lifecycle(db, user))
+        return OpportunitySummary(**summary)
     bulk_mode = _bulk_import_time(db) is not None
     if row is not None and (
         row.description

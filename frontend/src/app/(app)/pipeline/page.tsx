@@ -40,10 +40,16 @@ function urgency(o: OpportunitySummary): number {
   return Number.MAX_SAFE_INTEGER;
 }
 
-function Card({ item }: { item: Tracked }) {
+function Card({
+  item,
+  draft,
+  setDraft,
+}: {
+  item: Tracked;
+  draft: string | undefined; // the note being edited; undefined = not editing
+  setDraft: (text: string | undefined) => void;
+}) {
   const { opp, entry } = item;
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(entry.note);
   const due = clock(opp);
 
   return (
@@ -72,14 +78,16 @@ function Card({ item }: { item: Tracked }) {
         {due.text}
       </p>
 
-      {editing ? (
+      {draft !== undefined ? (
         <textarea
           autoFocus
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          onBlur={() => {
-            setEditing(false);
-            if (draft !== entry.note) updateEntry(opp.id, { note: draft });
+          onBlur={async () => {
+            setDraft(undefined);
+            if (draft === entry.note) return;
+            // Not saved: reopen the box with the text still in it.
+            if (!(await updateEntry(opp.id, { note: draft }))) setDraft(draft);
           }}
           rows={3}
           maxLength={4000}
@@ -89,7 +97,7 @@ function Card({ item }: { item: Tracked }) {
         />
       ) : entry.note ? (
         <button
-          onClick={() => { setDraft(entry.note); setEditing(true); }}
+          onClick={() => setDraft(entry.note)}
           className="mt-2.5 w-full whitespace-pre-line rounded bg-[#f5f7f9] px-2 py-1.5 text-left text-sm text-[#16324f] hover:bg-[#eef2f5]"
           title="Edit note"
         >
@@ -105,9 +113,9 @@ function Card({ item }: { item: Tracked }) {
           testId="stage-select"
           className="min-w-0 flex-1"
         />
-        {!editing && !entry.note && (
+        {draft === undefined && !entry.note && (
           <button
-            onClick={() => { setDraft(entry.note); setEditing(true); }}
+            onClick={() => setDraft(entry.note)}
             aria-label={`Add a note to ${opp.title}`}
             title="Add note"
             className="rounded p-1 text-[#7b8794] hover:bg-[#f5f7f9] hover:text-[#16324f]"
@@ -130,7 +138,10 @@ function Card({ item }: { item: Tracked }) {
 }
 
 export default function PipelinePage() {
-  const { tracked, loading } = useTracked();
+  const { tracked, loading, failed } = useTracked();
+  // Held here, not in the card: changing stage moves a card to another column,
+  // which would discard what was typed.
+  const [drafts, setDrafts] = useState<Record<string, string | undefined>>({});
 
   return (
     <main className="flex-1 px-4 pb-12 pt-6 sm:px-8">
@@ -146,7 +157,7 @@ export default function PipelinePage() {
             <button
               type="button"
               onClick={() => downloadPipelineCsv(tracked)}
-              disabled={loading} // a partly loaded pipeline would export short
+              disabled={loading || failed > 0} // a partly loaded pipeline would export short
               data-testid="download-csv"
               title="Every tracked opportunity with its stage and note"
               className="flex items-center gap-2 rounded-lg border border-[#d7dee6] bg-white px-4 py-2.5 text-sm font-semibold text-[#16324f] hover:border-[#16324f] disabled:opacity-60"
@@ -165,7 +176,14 @@ export default function PipelinePage() {
         </div>
       </div>
 
-      {loading && tracked.length === 0 ? (
+      {failed > 0 && (
+        <p role="alert" data-testid="pipeline-failed" className="mt-4 text-sm text-[#a3231f]">
+          {failed} tracked {failed === 1 ? "opportunity" : "opportunities"} couldn&apos;t be loaded. Reload
+          the page to try again.
+        </p>
+      )}
+
+      {(loading || failed > 0) && tracked.length === 0 ? (
         <div className="mt-6 h-64 animate-pulse rounded-lg bg-[#eef2f5]" aria-hidden />
       ) : tracked.length === 0 ? (
         <section className="mt-6 max-w-xl rounded-lg border border-[#d7dee6] bg-white p-6" data-testid="pipeline-empty">
@@ -206,7 +224,12 @@ export default function PipelinePage() {
                   </header>
                   <div className="space-y-2.5">
                     {items.map((item) => (
-                      <Card key={item.opp.id} item={item} />
+                      <Card
+                        key={item.opp.id}
+                        item={item}
+                        draft={drafts[item.opp.id]}
+                        setDraft={(text) => setDrafts((d) => ({ ...d, [item.opp.id]: text }))}
+                      />
                     ))}
                     {items.length === 0 && (
                       <p className="rounded-md border border-dashed border-[#c3cdd7] px-3 py-4 text-center text-xs text-[#51606f]">

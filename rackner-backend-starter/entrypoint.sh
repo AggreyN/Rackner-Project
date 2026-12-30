@@ -26,5 +26,9 @@ while :; do
   sleep 5
 done
 
+# A command override (the daily `python -m app.services.sam_bulk` task) runs
+# that command and stops, instead of starting a second API.
+[ "$#" -gt 0 ] && exec "$@"
+
 # exec so uvicorn is PID 1 and receives ECS's SIGTERM directly.
 exec uvicorn app.main:app --host 0.0.0.0 --port 8000

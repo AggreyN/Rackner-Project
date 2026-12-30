@@ -12,7 +12,8 @@
 //   PATCH  /pipeline/{id}              → stage / note (saves if needed)
 //   PUT    /profile/bookmarks/{id}     → save   (the star)
 //   DELETE /profile/bookmarks/{id}     → unsave
-// Writes go local-first then to the server, and revert if the server refuses.
+// Writes go local-first then to the server. If the server refuses, only that
+// change is undone and SAVE_FAILED_EVENT tells the user.
 
 import { useSyncExternalStore } from "react";
 import { getEmail } from "./auth";
@@ -26,6 +27,7 @@ import {
 import type { PipelineEntry, PipelineStage } from "./types";
 
 const EVENT = "fdi-bookmarks-changed";
+export const SAVE_FAILED_EVENT = "fdi-save-failed";
 
 function storageKey(): string | null {
   const email = getEmail();
@@ -63,22 +65,52 @@ function write(entries: PipelineEntry[]): void {
   window.dispatchEvent(new Event(EVENT));
 }
 
-export function toggleBookmark(id: string): void {
-  const before = read();
-  const had = before.some((e) => e.opportunity_id === id);
-  write(had ? before.filter((e) => e.opportunity_id !== id) : [...before, fresh(id)]);
-  if (!HAS_BACKEND) return;
-  (had ? removeBookmark(id) : saveBookmark(id)).catch(() => write(before));
+/** Replace one entry (undefined removes it), leaving the others as they are now. */
+function put(id: string, entry: PipelineEntry | undefined): void {
+  const entries = read();
+  const at = entries.findIndex((e) => e.opportunity_id === id);
+  if (at >= 0) entries.splice(at, 1, ...(entry ? [entry] : []));
+  else if (entry) entries.push(entry);
+  write(entries);
 }
 
-/** Change stage and/or note. Tracking an unsaved opportunity saves it. */
-export function updateEntry(id: string, patch: { stage?: PipelineStage; note?: string }): void {
-  const before = read();
-  const current = before.find((e) => e.opportunity_id === id) ?? fresh(id);
-  const next = { ...current, ...patch, updated_at: new Date().toISOString() };
-  write([...before.filter((e) => e.opportunity_id !== id), next]);
+export function toggleBookmark(id: string): void {
+  const before = read().find((e) => e.opportunity_id === id);
+  put(id, before ? undefined : fresh(id));
   if (!HAS_BACKEND) return;
-  updatePipeline(id, patch).catch(() => write(before));
+  (before ? removeBookmark(id) : saveBookmark(id)).catch(() => {
+    put(id, before);
+    window.dispatchEvent(new Event(SAVE_FAILED_EVENT));
+  });
+}
+
+/** Change stage and/or note. Tracking an unsaved opportunity saves it.
+ *  Resolves false when the server did not save it. */
+export async function updateEntry(
+  id: string,
+  patch: { stage?: PipelineStage; note?: string }
+): Promise<boolean> {
+  const before = read().find((e) => e.opportunity_id === id);
+  put(id, { ...(before ?? fresh(id)), ...patch, updated_at: new Date().toISOString() });
+  if (!HAS_BACKEND) return true;
+  try {
+    await updatePipeline(id, patch);
+    return true;
+  } catch {
+    // Undo only the fields this call changed: other edits may have been saved
+    // while it was in flight.
+    const now = read().find((e) => e.opportunity_id === id);
+    if (!before) put(id, undefined);
+    else if (now) {
+      put(id, {
+        ...now,
+        ...(patch.stage !== undefined && now.stage === patch.stage && { stage: before.stage }),
+        ...(patch.note !== undefined && now.note === patch.note && { note: before.note }),
+      });
+    }
+    window.dispatchEvent(new Event(SAVE_FAILED_EVENT));
+    return false;
+  }
 }
 
 // --- server hydration -------------------------------------------------------

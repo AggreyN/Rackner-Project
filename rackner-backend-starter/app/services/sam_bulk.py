@@ -71,7 +71,7 @@ def to_summary(row: dict) -> dict | None:
         for prefix, role in (("Primary", "primary"), ("Secondary", "secondary"))
         if row.get(f"{prefix}ContactEmail") or row.get(f"{prefix}ContactFullname")
     ]
-    return {
+    summary = {
         "id": row["NoticeId"],
         "title": (row.get("Title") or "").strip(),
         # Title-cased like the API path, so lifecycle agency matching and the
@@ -88,6 +88,14 @@ def to_summary(row: dict) -> dict | None:
         "_source_url": row.get("Link") or "",
         "_point_of_contact": contacts,
     }
+    # Postgres rejects an over-long value, and one bad row would stop the whole
+    # import every day until SAM fixed it.
+    for field in ("title", "agency", "office", "solicitation_number", "naics", "set_aside"):
+        if summary[field]:
+            summary[field] = summary[field][: Opportunity.__table__.c[field].type.length]
+    if len(summary["_source_url"]) > Opportunity.__table__.c.source_url.type.length:
+        summary["_source_url"] = ""  # a cut-off link is worse than none
+    return summary
 
 
 def _upsert(db: Session, batch: dict[str, dict]) -> int:
@@ -120,7 +128,7 @@ def import_csv(db: Session, lines: Iterable[str]) -> int:
     csv.field_size_limit(sys.maxsize)  # one oversized field must not kill the daily job
     count = 0
     batch: dict[str, dict] = {}  # keyed by id: a repeated notice can't double-insert
-    for row in csv.DictReader(lines):
+    for row in csv.DictReader(line.replace("\x00", "") for line in lines):
         s = to_summary(row)
         if s:
             batch[s["id"]] = s

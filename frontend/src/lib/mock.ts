@@ -440,7 +440,7 @@ export async function getSuggested(filters: SearchFilters = {}): Promise<Opportu
 
 export async function getOpportunity(id: string): Promise<OpportunitySummary> {
   const found = OPPORTUNITIES.find((o) => o.id === id);
-  if (!found) throw new Error(`404: opportunity ${id} not found`);
+  if (!found) throw Object.assign(new Error(`404: opportunity ${id} not found`), { status: 404 });
   return delay(found, 200);
 }
 

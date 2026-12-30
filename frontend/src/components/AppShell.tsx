@@ -5,11 +5,11 @@
 // tablets and phones. It also carries the lifecycle-plan status and the
 // account menu, which used to live in TopBar.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { clearSession } from "@/lib/auth";
-import { usePipeline } from "@/lib/bookmarks";
+import { SAVE_FAILED_EVENT, usePipeline } from "@/lib/bookmarks";
 import { useProfile } from "@/hooks/useProfile";
 import Icon, { type IconName } from "./Icon";
 
@@ -117,12 +117,36 @@ function PlanStatus({ compact }: { compact: boolean }) {
   );
 }
 
+/** Stars, stages and notes save in the background; say so when one doesn't. */
+function SaveFailed() {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const show = () => setShown(true);
+    window.addEventListener(SAVE_FAILED_EVENT, show);
+    return () => window.removeEventListener(SAVE_FAILED_EVENT, show);
+  }, []);
+  if (!shown) return null;
+  return (
+    <div
+      role="alert"
+      data-testid="save-failed"
+      className="fixed inset-x-4 top-4 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-lg border border-[#a3231f] bg-white px-4 py-3 text-sm text-[#a3231f]"
+    >
+      That change wasn&apos;t saved. Check your connection and try again.
+      <button onClick={() => setShown(false)} aria-label="Dismiss" className="rounded p-1">
+        <Icon name="close" size={16} />
+      </button>
+    </div>
+  );
+}
+
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const counts = useNavCounts();
 
   return (
     <>
+      <SaveFailed />
       {/* desktop rail */}
       <aside className="on-navy fixed inset-y-0 left-0 z-30 hidden w-16 flex-col bg-[#16324f] px-2.5 py-4 lg:flex xl:w-[232px] xl:px-3.5">
         <div className="px-1 xl:hidden">

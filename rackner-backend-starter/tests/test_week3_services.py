@@ -34,7 +34,7 @@ SAM_RECORD = {
     "pointOfContact": [
         {
             "type": "primary",
-            "email": "argenies.e.gonzalezgarcia.mil@army.mil",
+            "email": "sample.officer.mil@army.mil",
             "fullName": "Argenies Gonzalez (Contracting Officer)",
         },
         {
@@ -253,7 +253,7 @@ def test_published_contact_is_preferred_over_guessing():
             "_point_of_contact": SAM_RECORD["pointOfContact"],
         }
     )
-    assert result["email"] == "argenies.e.gonzalezgarcia.mil@army.mil"
+    assert result["email"] == "sample.officer.mil@army.mil"
     assert result["name"] == "Argenies Gonzalez"
     assert result["title"] == "Contracting Officer"
     assert result["confidence"] >= 0.9

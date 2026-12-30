@@ -66,7 +66,8 @@ python -m app.services.sam_bulk extract.csv  # import a file you already have
 ```
 
 Schedule it once a day (SAM regenerates the file overnight), e.g. an
-EventBridge rule that runs the API's ECS task with this command. While the last
+EventBridge rule that runs the API's ECS task definition with this command as
+the container's command override; the task imports, then stops. While the last
 import is under `SAM_BULK_MAX_AGE_HOURS` (36h) old, search never calls SAM; if
 the job stops, search falls back to the live API by itself. The API key is then
 only spent on attachment links: one call the first time a notice is opened.

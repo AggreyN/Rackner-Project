@@ -68,7 +68,7 @@ async function json<T>(res: Response, opts: { authRedirect?: boolean } = {}): Pr
     // The redirect is async — still throw so in-flight callers stop cleanly.
     throw new Error("Session expired — sign in again.");
   }
-  if (!res.ok) throw new Error(await errorMessage(res));
+  if (!res.ok) throw Object.assign(new Error(await errorMessage(res)), { status: res.status });
   return res.json() as Promise<T>;
 }
 
@@ -237,6 +237,15 @@ export async function getOpportunity(id: string): Promise<OpportunitySummary> {
   if (USE_MOCK) return mock.getOpportunity(id);
   return json(
     await fetch(`${BASE}/opportunities/${encodeURIComponent(id)}`, { headers: headers() })
+  );
+}
+
+/** Card data for a tracked opportunity the user has not opened: the backend
+ *  makes no SAM.gov call and starts no AI analysis. */
+export async function peekOpportunity(id: string): Promise<OpportunitySummary> {
+  if (USE_MOCK) return mock.getOpportunity(id);
+  return json(
+    await fetch(`${BASE}/opportunities/${encodeURIComponent(id)}?peek=true`, { headers: headers() })
   );
 }
 

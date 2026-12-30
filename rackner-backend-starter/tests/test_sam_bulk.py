@@ -104,8 +104,8 @@ def test_to_summary_maps_servable_rows_and_skips_the_rest():
             "BULK-MAP",
             Type="Combined Synopsis/Solicitation",
             ResponseDeadLine="2026-11-06T15:00:00-06:00",
-            PrimaryContactFullname="Kyle Smith",
-            PrimaryContactEmail="kyle.d.smith@usace.army.mil",
+            PrimaryContactFullname="Sample Officer",
+            PrimaryContactEmail="officer@example.mil",
         )
     )
     assert s["kind"] == "solicitation"
@@ -115,9 +115,9 @@ def test_to_summary_maps_servable_rows_and_skips_the_rest():
     assert s["_point_of_contact"] == [
         {
             "type": "primary",
-            "fullName": "Kyle Smith",
+            "fullName": "Sample Officer",
             "title": "",
-            "email": "kyle.d.smith@usace.army.mil",
+            "email": "officer@example.mil",
             "phone": "",
         }
     ]
@@ -228,13 +228,13 @@ def test_contacts_come_from_the_import(client, auth_headers, sam):
     _import(
         _row(
             "BULK-POC",
-            PrimaryContactFullname="Kyle Smith",
-            PrimaryContactEmail="kyle.d.smith@usace.army.mil",
+            PrimaryContactFullname="Sample Officer",
+            PrimaryContactEmail="officer@example.mil",
         )
     )
     r = client.get("/opportunities/BULK-POC/contact", headers=auth_headers)
     assert r.status_code == 200, r.text
-    assert r.json()["email"] == "kyle.d.smith@usace.army.mil"
+    assert r.json()["email"] == "officer@example.mil"
     assert sam["detail"] == 0
 
 
@@ -251,3 +251,19 @@ def test_stale_import_falls_back_to_live_search(client, auth_headers, sam):
         db.close()
     client.get("/opportunities/search?q=anything", headers=auth_headers)
     assert sam["search"] == 1
+
+
+def test_values_postgres_would_reject_are_made_safe(sam):
+    long = _row(
+        "BULK-LONG", Title="T" * 1500, NaicsCode="5" * 30, Description="a\x00b", Link="https://sam.gov/" + "x" * 1000,
+        **{"Sol#": "S" * 400},
+    )
+    assert _import(long, _row("BULK-AFTER")) == 2
+    db = SessionLocal()
+    try:
+        row = db.get(Opportunity, "BULK-LONG")
+        assert (len(row.title), len(row.solicitation_number), len(row.naics)) == (1000, 255, 20)
+        assert row.description == "ab"
+        assert row.source_url == ""
+    finally:
+        db.close()
