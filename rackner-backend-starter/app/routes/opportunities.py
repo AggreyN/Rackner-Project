@@ -36,7 +36,7 @@ from app.models import LifecycleProfile as LifecycleProfileModel
 from app.models import Opportunity, User
 from app.routes.analysis import warm_analysis
 from app.schemas import OpportunitySummary
-from app.services import fit, samgov, usaspending
+from app.services import fit, limits, samgov, usaspending
 from app.services.http import UpstreamError
 
 log = logging.getLogger(__name__)
@@ -53,6 +53,13 @@ def _fail(exc: UpstreamError) -> HTTPException:
         status.HTTP_503_SERVICE_UNAVAILABLE,
         f"{exc.service} is unavailable right now. {exc.detail}",
     )
+
+
+def _spend_sam_call(user_id: int) -> None:
+    """Charge one live SAM lookup to the user. Raised as UpstreamError so every
+    caller degrades exactly as it does when SAM itself is out of quota."""
+    if not limits.allow(user_id, "sam", config.USER_DAILY_SAM_CALLS):
+        raise UpstreamError(samgov.SERVICE, "Your daily live-lookup limit is reached.")
 
 
 def _parse_kinds(raw: str | None) -> list[str]:
@@ -363,6 +370,7 @@ def _cached_sam_rows(
 def _collect(
     db: Session,
     *,
+    user_id: int,
     query: str,
     kinds: list[str],
     expiring_from: int | None,
@@ -410,6 +418,7 @@ def _collect(
                 # costs the same regardless of limit): a small page could be
                 # entirely near-close rows, leaving zero survivors.
                 fetch_limit = 100 if config.SAM_MIN_RUNWAY_DAYS > 0 else limit
+                _spend_sam_call(user_id)
                 fetched = samgov.search(query, kinds=sam_kinds, limit=fetch_limit)
                 # Persist the WHOLE page BEFORE the runway filter — the
                 # freshness ledger's replay reads from the cache, and an
@@ -492,6 +501,7 @@ def search_opportunities(
 ) -> list[OpportunitySummary]:
     results = _collect(
         db,
+        user_id=user.id,
         query=q,
         kinds=_parse_kinds(kinds),
         expiring_from=expiring_from,
@@ -520,6 +530,7 @@ def suggested_opportunities(
     lifecycle = _lifecycle(db, user)
     results = _collect(
         db,
+        user_id=user.id,
         query="",
         kinds=_parse_kinds(kinds),
         expiring_from=expiring_from,
@@ -667,7 +678,14 @@ def get_opportunity(
         )
         return OpportunitySummary(**summary)
 
+    if row is None and not limits.has_budget(
+        user.id, "unknown_id", config.USER_DAILY_UNKNOWN_IDS
+    ):
+        # Made-up ids each cost a live SAM call; stop before spending another.
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown opportunity.")
+
     try:
+        _spend_sam_call(user.id)
         fetched = samgov.get_opportunity(opportunity_id)
     except UpstreamError as exc:
         if row is not None:
@@ -687,6 +705,7 @@ def get_opportunity(
                 background, opportunity_id=row.id, description=row.description, user=user
             )
             return OpportunitySummary(**summary)
+        limits.allow(user.id, "unknown_id", config.USER_DAILY_UNKNOWN_IDS)
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown opportunity.")
 
     fetched["description"] = samgov.fetch_description(fetched.get("_description_url", ""))

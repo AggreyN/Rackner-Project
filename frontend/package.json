@@ -10,8 +10,7 @@
     "samples": "tsx scripts/fetch-samples.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.110.0",
-    "next": "16.2.9",
+    "next": "16.5.3",
     "react": "19.2.4",
     "react-dom": "19.2.4"
   },
@@ -22,7 +21,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.2.9",
+    "eslint-config-next": "16.5.3",
     "tailwindcss": "^4",
     "tsx": "^4.23.0",
     "typescript": "^5"

@@ -17,6 +17,7 @@ from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from app import config
 from app.logging_config import AccessLogMiddleware, setup as setup_logging
+from app.services.limits import BodyLimitMiddleware
 
 setup_logging()
 from app.routes import (
@@ -42,6 +43,14 @@ app = FastAPI(
     version="0.1.0",
 )
 
+# Innermost, so a 413 still carries CORS headers and an access-log line.
+app.add_middleware(
+    BodyLimitMiddleware,
+    default_bytes=1024 * 1024,
+    # The 50 MB file cap plus room for multipart framing.
+    upload_bytes=51 * 1024 * 1024,
+    upload_paths={"/opportunities/import", "/profile/lifecycle"},
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.ALLOWED_ORIGINS,

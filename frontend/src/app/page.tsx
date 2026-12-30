@@ -106,6 +106,7 @@ function HomeInner() {
   // history navigation land on the right view.
   useEffect(() => {
     if (!ready) return;
+    /* eslint-disable react-hooks/set-state-in-effect */
     if (!searchMode) {
       loadSuggested();
       return;
@@ -114,7 +115,6 @@ function HomeInner() {
     // The loading flags must flip synchronously with the fetch they describe —
     // deferring them would let the previous result render as if it were
     // current. Intentional, so the cascading-render rule is suppressed here.
-    /* eslint-disable react-hooks/set-state-in-effect */
     setError(null);
     setBusy(true);
     /* eslint-enable react-hooks/set-state-in-effect */

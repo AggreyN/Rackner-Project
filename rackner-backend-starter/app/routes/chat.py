@@ -21,11 +21,13 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app import config
 from app.deps import current_user, get_db, ensure_visible
 from app.llm import gateway
 from app.models import Opportunity, User
 from app.routes.documents import get_or_build_document
 from app.schemas import ChatAnswer, ChatRequest, trim_history
+from app.services import limits
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +69,7 @@ def ask(
             citations=[],
         )
 
+    limits.require(user.id, "chat", config.USER_DAILY_CHATS, "questions")
     history = [t.model_dump() for t in trim_history(body.history)]
     # Materialize sections and release the pooled connection before the model
     # call — chat turns run seconds-to-minutes and must not hold the pool.

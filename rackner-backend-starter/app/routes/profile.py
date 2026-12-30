@@ -19,7 +19,7 @@ from app.models import LifecycleProfile as LifecycleProfileModel
 from app.models import User
 from app.schemas import LifecycleProfile, Profile
 from app.schemas import User as UserSchema
-from app.services import ingest, lifecycle_parse, storage
+from app.services import ingest, lifecycle_parse, limits, storage
 
 router = APIRouter(tags=["profile"])
 
@@ -97,12 +97,14 @@ def delete_lifecycle_plan(
 
 
 @router.post("/profile/lifecycle", response_model=LifecycleProfile)
-async def upload_lifecycle_plan(
+# Plain def: parsing and OCR block for seconds to minutes. FastAPI runs this in
+# a worker thread; as `async def` it froze every other request, /health included.
+def upload_lifecycle_plan(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> LifecycleProfile:
-    data = await file.read()
+    data = file.file.read(MAX_UPLOAD_BYTES + 1)  # never buffer past the cap
     if not data:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Uploaded file is empty.")
     if len(data) > MAX_UPLOAD_BYTES:
@@ -112,7 +114,9 @@ async def upload_lifecycle_plan(
         )
 
     filename = file.filename or "lifecycle-plan.pdf"
-    text = ingest.load_text(data, filename)
+    limits.require(user.id, "upload", config.USER_DAILY_UPLOADS, "uploads")
+    with limits.upload_slot():
+        text = ingest.load_text(data, filename)
     if not text.strip():
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY,

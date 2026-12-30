@@ -22,7 +22,7 @@ from app import config
 from app.deps import current_user, get_db, ensure_visible
 from app.models import Contact, Opportunity, User
 from app.schemas import ContactResult, ContactVerification
-from app.services import email_discovery, email_verify, samgov
+from app.services import email_discovery, email_verify, limits, samgov
 from app.services.http import UpstreamError
 
 router = APIRouter(tags=["contacts"])
@@ -127,7 +127,11 @@ def get_contact(
     # row, so re-fetch it. A SAM outage is not fatal here — fall through to
     # inference from what we already know.
     point_of_contact: list = []
-    if opp.kind != "expiring_award" and samgov.is_configured():
+    if (
+        opp.kind != "expiring_award"
+        and samgov.is_configured()
+        and limits.allow(user.id, "sam", config.USER_DAILY_SAM_CALLS)
+    ):
         try:
             fetched = samgov.get_opportunity(opportunity_id)
             if fetched:

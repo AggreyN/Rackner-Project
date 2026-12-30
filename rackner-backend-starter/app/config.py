@@ -146,6 +146,22 @@ SAM_ATTACHMENTS_TOTAL_MB = int(os.getenv("SAM_ATTACHMENTS_TOTAL_MB", "60"))
 # and OCRs them with the SYNCHRONOUS DetectDocumentText API — no S3 bucket, no
 # async job polling. Needs AWS credentials with textract:DetectDocumentText.
 OCR_MODE = os.getenv("OCR_MODE", "off").lower()
+# Textract bills per page, and a few-hundred-KB PDF can hold thousands of blank
+# ones. Pages past the cap keep whatever text pypdf found (logged, not silent).
+OCR_MAX_PAGES = int(os.getenv("OCR_MAX_PAGES", "100"))
+
+# --- Per-user abuse limits (services/limits.py). Daily; 0 disables a cap. ---
+USER_DAILY_UPLOADS = int(os.getenv("USER_DAILY_UPLOADS", "20"))
+USER_DAILY_ANALYSES = int(os.getenv("USER_DAILY_ANALYSES", "60"))
+USER_DAILY_CHATS = int(os.getenv("USER_DAILY_CHATS", "200"))
+USER_DAILY_EXTRACTS = int(os.getenv("USER_DAILY_EXTRACTS", "50"))
+# Live SAM.gov lookups. Past the cap, searches serve cached rows.
+USER_DAILY_SAM_CALLS = int(os.getenv("USER_DAILY_SAM_CALLS", "25"))
+# Lookups of ids SAM does not know: a real user almost never makes one.
+USER_DAILY_UNKNOWN_IDS = int(os.getenv("USER_DAILY_UNKNOWN_IDS", "5"))
+# Documents parsed at once per process, and how long an upload waits its turn.
+UPLOAD_CONCURRENCY = max(1, int(os.getenv("UPLOAD_CONCURRENCY", "2")))
+UPLOAD_SLOT_WAIT_S = float(os.getenv("UPLOAD_SLOT_WAIT_S", "20"))
 
 # --- File storage: "local" filesystem or "s3" ---
 STORAGE_BACKEND = os.getenv("STORAGE_BACKEND", "local").lower()

@@ -28,7 +28,7 @@ import threading
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -42,6 +42,7 @@ from app.models import Opportunity, User
 from app.models import SourceDocument as SourceDocumentModel
 from app.routes.documents import get_or_build_document
 from app.schemas import Analysis, Obligation
+from app.services import limits
 
 log = logging.getLogger(__name__)
 
@@ -81,7 +82,7 @@ def _is_inflight(user_id: int, opportunity_id: str) -> bool:
 
 
 class ExtractRequest(BaseModel):
-    chunk_text: str
+    chunk_text: str = Field(max_length=100_000)
 
 
 def _lifecycle_dict(db: Session, user: User) -> dict:
@@ -183,6 +184,7 @@ def ensure_analysis(db: Session, opp: Opportunity, user: User) -> AnalysisModel:
         row = _cached_analysis(db, opp.id, user.id)
         if row is not None:
             return row
+        limits.require(user.id, "analysis", config.USER_DAILY_ANALYSES, "new analyses")
         return _generate_and_store(db, opp, user)
     finally:
         _release(user.id, opp.id)
@@ -370,6 +372,7 @@ def extract_obligations(
     The chunk is treated as a single unnamed section, so quotes verify against
     exactly the text that was sent in.
     """
+    limits.require(user.id, "extract", config.USER_DAILY_EXTRACTS, "extractions")
     section = {"ref": "1", "heading": "", "text": req.chunk_text, "page": 1}
     return [Obligation(**o) for o in gateway.extract_obligations([section])]
 

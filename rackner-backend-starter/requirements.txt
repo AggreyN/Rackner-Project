@@ -24,6 +24,7 @@ python-dotenv>=1.0          # load .env in development
 
 # --- HTTP (Cognito JWKS fetch; SAM.gov / USAspending later) ---
 requests>=2.31
+urllib3>=2.8.0              # floor: unbounded chunk-size buffering before 2.8
 
 # --- Tests ---
 pytest>=8.0
@@ -32,7 +33,7 @@ tenacity>=8.2               # timeouts + retries on external gov APIs
 
 # --- Ingestion: PDF → text ---
 # pypdf backs services/ingest.py (solicitation → SourceDocument sections).
-pypdf>=4.2
+pypdf>=7.2.0               # floor: earlier releases have parser DoS advisories
 # Backs the citation guarantee in SCHEMA_v2.md: page numbers and the char/bbox
 # spans behind each obligation's verbatim_quote (app/ingestion/).
 PyMuPDF>=1.24               # imported as "fitz" — page text + word bounding boxes
