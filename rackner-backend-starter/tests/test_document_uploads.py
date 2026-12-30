@@ -601,3 +601,35 @@ def test_migration_0013_round_trips_on_sqlite(tmp_path):
     alembic("upgrade", "head")
     assert "upload_id" in {c["name"] for c in sa.inspect(engine).get_columns("source_sections")}
     engine.dispose()
+
+
+def _post(client, headers, opp_id, *bodies):
+    files = [("files", (f"{i}.pdf", b, "application/pdf")) for i, b in enumerate(bodies)]
+    return client.post(f"/opportunities/{opp_id}/documents", headers=headers, files=files)
+
+
+def test_an_upload_may_exceed_the_json_body_cap(client, auth_headers, make_opp):
+    big = SOW + b"\n%" + b"x" * (2 * 1024 * 1024)
+    assert _post(client, auth_headers, make_opp(), big).status_code == 200
+
+
+def test_each_uploaded_file_spends_the_daily_upload_budget(client, auth_headers, make_opp, monkeypatch):
+    from app import config
+
+    monkeypatch.setattr(config, "USER_DAILY_UPLOADS", 2)
+    opp_id = make_opp()
+    assert _post(client, auth_headers, opp_id, SOW, TERMS).status_code == 200
+    assert _post(client, auth_headers, opp_id, _pdf("SECTION C\nA third file.")).status_code == 429
+
+
+def test_a_busy_parser_answers_503(client, auth_headers, make_opp, monkeypatch):
+    import threading
+
+    from app import config
+    from app.services import limits
+
+    full = threading.BoundedSemaphore(1)
+    full.acquire()
+    monkeypatch.setattr(limits, "_upload_slots", full)
+    monkeypatch.setattr(config, "UPLOAD_SLOT_WAIT_S", 0.01)
+    assert _post(client, auth_headers, make_opp(), SOW).status_code == 503

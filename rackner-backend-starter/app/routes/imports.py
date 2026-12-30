@@ -35,13 +35,14 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import config
 from app.deps import current_user, get_db
 from app.llm import gateway
 from app.models import Opportunity, User
 from app.routes.documents import get_or_build_document
 from app.routes.opportunities import _apply_fit, _lifecycle, _to_summary
 from app.schemas import OpportunitySummary
-from app.services import ingest, storage
+from app.services import ingest, limits, storage
 
 log = logging.getLogger(__name__)
 
@@ -57,12 +58,14 @@ def _title_from_filename(filename: str) -> str:
 
 
 @router.post("/opportunities/import", response_model=OpportunitySummary)
-async def import_opportunity(
+# Plain def: parsing and OCR block for seconds to minutes. FastAPI runs this in
+# a worker thread; as `async def` it froze every other request, /health included.
+def import_opportunity(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
     user: User = Depends(current_user),
 ) -> OpportunitySummary:
-    data = await file.read()
+    data = file.file.read(MAX_UPLOAD_BYTES + 1)  # never buffer past the cap
     if not data:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Uploaded file is empty.")
     if len(data) > MAX_UPLOAD_BYTES:
@@ -72,7 +75,9 @@ async def import_opportunity(
         )
 
     filename = file.filename or "imported-document.pdf"
-    text = ingest.load_text(data, filename)
+    limits.require(user.id, "upload", config.USER_DAILY_UPLOADS, "uploads")
+    with limits.upload_slot():
+        text = ingest.load_text(data, filename)
     if not text.strip():
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY,

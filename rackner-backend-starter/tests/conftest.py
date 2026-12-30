@@ -196,7 +196,9 @@ def _reset_module_throttles():
     opportunities._awards_paused.clear()  # a stubbed outage pauses the radar
     auth._jwks_cache["miss_refetch_at"] = None
     documents._fetch_backoff.clear()
-    from app.services import email_verify
+    from app.services import email_verify, limits
+
+    limits.reset()
 
     email_verify._cap_state.update({"day": None, "count": 0})
     yield

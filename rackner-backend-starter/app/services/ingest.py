@@ -326,6 +326,11 @@ def _ocr_textless_pages(data: bytes, pages: list[str]) -> list[str]:
     needs_ocr = [i for i, text in enumerate(pages) if len(text.strip()) < _OCR_MIN_CHARS]
     if not needs_ocr:
         return pages
+    if len(needs_ocr) > config.OCR_MAX_PAGES:
+        log.warning(
+            "OCR capped at %d of %d text-less pages", config.OCR_MAX_PAGES, len(needs_ocr)
+        )
+        needs_ocr = needs_ocr[: config.OCR_MAX_PAGES]
 
     ocred = 0
     for index in needs_ocr:

@@ -40,7 +40,7 @@ from app.models import SourceSection as SourceSectionModel
 from app.models import UploadedDocument as UploadedDocumentModel
 from app.models import User
 from app.schemas import SourceDocument, SourceSection, UploadedDocument
-from app.services import attachments, ingest, storage
+from app.services import attachments, ingest, limits, storage
 
 log = logging.getLogger(__name__)
 
@@ -438,8 +438,12 @@ def upload_documents(
         content_hash = hashlib.sha256(data).hexdigest()
         if content_hash in parsed:
             continue
+        limits.require(user.id, "upload", config.USER_DAILY_UPLOADS, "uploads")
         try:
-            text = ingest.load_text(data, name)
+            with limits.upload_slot():
+                text = ingest.load_text(data, name)
+        except HTTPException:  # every slot is busy
+            raise
         except Exception:  # e.g. an encrypted PDF
             log.info("uploaded PDF could not be parsed", exc_info=True)
             text = ""
